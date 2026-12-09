@@ -141,8 +141,19 @@
     magmo:    { hp: 3200, spd: 0.11, burn: 110, ignite: true }
   };
   const FOE_UNLOCK = { flicker: 1, campfire: 2, puff: 3, ember: 4 };
-  const NLEVELS = 12;
-  const BOSS_LEVELS = [6, 9, 12];
+  const NLEVELS = 101;
+  // 6 worlds; a boss on 6 and every 10 levels, grand finale on 101 (world 1 keeps its gentle curve)
+  const WORLDS = [
+    { name: 'Maple Town',     from: 1,  to: 20,  sky: ['#9fd6f2', '#6a9ab8'], plaza: ['#e8dcc6', '#d8cab0'], edge: '#5a5a6a', path: '#7a6a5e', house: 1,   tint: null,                     rain: 1,    spread: 8 },
+    { name: 'Pine Camp',      from: 21, to: 35,  sky: ['#9fe0b0', '#3f8a5a'], plaza: ['#d8c8a0', '#c8b88e'], edge: '#3f5a3a', path: '#6a5a3a', house: 0.5, tint: 'rgba(30,90,40,0.10)',    rain: 1,    spread: 8 },
+    { name: 'Cactus Ranch',   from: 36, to: 50,  sky: ['#ffd89a', '#e09a5a'], plaza: ['#f0d8a8', '#e4c890'], edge: '#8a5a3a', path: '#a8784a', house: 0.6, tint: 'rgba(255,160,60,0.10)',  rain: 1.15, spread: 7 },
+    { name: 'Snowy Village',  from: 51, to: 65,  sky: ['#e0f2ff', '#9ac0d8'], plaza: ['#eef4fa', '#dfe8f2'], edge: '#5a6a80', path: '#9aa8b8', house: 1,   tint: 'rgba(210,235,255,0.12)', rain: 1.25, spread: 8.5 },
+    { name: 'Night City',     from: 66, to: 85,  sky: ['#3a4a8a', '#1a2050'], plaza: ['#c8c0b8', '#b8b0a8'], edge: '#2a2a3a', path: '#5a5048', house: 1.3, tint: 'rgba(20,20,80,0.22)',    rain: 1.45, spread: 8 },
+    { name: 'Volcano Island', from: 86, to: 101, sky: ['#ffb08a', '#8a3a3a'], plaza: ['#d8c0a8', '#c8ae96'], edge: '#4a2a2a', path: '#5a3a30', house: 0.4, tint: 'rgba(255,90,40,0.10)',   rain: 1.1,  spread: 6.5 }
+  ];
+  const worldOf = (L) => WORLDS.findIndex(w => L >= w.from && L <= w.to);
+  const BOSS_LEVELS = Array.from({ length: NLEVELS }, (_, i) => i + 1).filter(L => L === 6 || L % 10 === 0 || L === NLEVELS);
+  const levelMul = (L) => L <= 12 ? 1 + (L - 1) * 0.05 : 1.55 + (L - 12) * 0.025;
 
   // ---------- Meta progress ----------
   const meta = {
@@ -162,14 +173,15 @@
   if (daily.day !== todayStr()) { daily.day = todayStr(); daily.claimed = false; daily.doubled = false; }
   const dailyAmount = () => 60 + meta.unlocked * 10;
   const shopAdAmount = () => 50 + meta.unlocked * 15;
-  const MAXUP = 5;
+  const MAXUP = 10;
+  if (meta.unlocked === 12 && (meta.stars[11] || 0) > 0) { meta.unlocked = 13; meta.save(); } // migration from the 12-level version
 
   // ---------- Game state ----------
   let state = 'menu';
   let level = 1, G = null, sel = null, speed = 1, t = 0, paused = false;
   const crew = [], foes = [], shots = [], drops = [], parts = [], floats = [], fires = [];
   let cards = [], buttons = [], lay = null, toast = null, shake = 0, menuT = 0;
-  let deathCount = 0;
+  let deathCount = 0, levelPage = 0;
 
   function newLevel(L) {
     level = L; crew.length = 0; foes.length = 0; shots.length = 0; drops.length = 0; parts.length = 0; floats.length = 0; fires.length = 0;
@@ -177,38 +189,43 @@
     G = {
       water: 50 + meta.upg.water * 25 + (L === 1 ? 100 : L <= 3 ? 25 : 0), hearts: 3, time: 0, spawnIdx: 0, schedule: buildSchedule(L),
       cds: Object.fromEntries(avail.map(k => [k, 0])), avail, skyT: 6, won: false, lost: false,
-      bannerT: 0, banner: '', help: L === 1 ? 0 : -1, killed: 0, fireHelp: 0
+      bannerT: 0, banner: '', help: L === 1 ? 0 : -1, killed: 0, fireHelp: 0, world: worldOf(L)
     };
+    if (bgWorld !== G.world) { bgWorld = G.world; bgCache = null; }
     G.total = G.schedule.length;
     sel = null; speed = 1; paused = false;
     setState('play');
-    showBanner(L === 1 ? 'Protect the town!' : 'Level ' + L);
+    showBanner(L === 1 ? 'Protect the town!' : L === WORLDS[G.world].from ? WORLDS[G.world].name + '!' : 'Level ' + L);
   }
 
   function buildSchedule(L) {
+    const rand = mulberry(L * 7919 + 29);
+    const Math = { random: rand, floor: (x) => globalThis.Math.floor(x), round: (x) => globalThis.Math.round(x), min: globalThis.Math.min, max: globalThis.Math.max };
+    const rnd = (a, b) => a + rand() * (b - a);
     const types = Object.keys(FOE_UNLOCK).filter(k => FOE_UNLOCK[k] <= L);
     const lanes = L === 1 ? [1, 2, 3] : [0, 1, 2, 3, 4];
     const list = [];
     let tm = L === 1 ? 32 : 22;
-    const n = 7 + Math.round(L * 2.5);
+    const n = 7 + Math.round(Math.min(L, 12) * 2.5) + Math.floor(Math.max(0, L - 12) * 0.25);
     const pick = () => lanes[Math.floor(Math.random() * lanes.length)];
     for (let i = 0; i < n; i++) {
       const frac = i / n;
       let type = 'flicker';
-      if (types.length > 1 && Math.random() < 0.25 + frac * 0.45) type = types[1 + Math.floor(Math.random() * (types.length - 1))];
+      if (i >= 3 && types.length > 1 && Math.random() < 0.25 + frac * 0.45) type = types[1 + Math.floor(Math.random() * (types.length - 1))];
       list.push({ t: tm, type, row: pick() });
       tm += lerp(L === 1 ? 14 : 10, L === 1 ? 7 : 4, frac) * rnd(0.8, 1.2);
       if (L >= 3 && i === Math.floor(n / 2)) {
         list.push({ t: tm, flag: 'A big wave is coming!' });
-        for (let k = 0; k < 3 + Math.floor(L / 2); k++) list.push({ t: tm + 3 + k * 0.9, type: k % 3 === 0 ? types[types.length - 1] : 'flicker', row: pick() });
+        for (let k = 0; k < 3 + Math.floor(Math.min(L, 12) / 2) + Math.floor(Math.max(0, L - 12) / 15); k++) list.push({ t: tm + 3 + k * 0.9, type: k % 3 === 0 ? types[types.length - 1] : 'flicker', row: pick() });
         tm += 14;
       }
     }
     tm += 6;
-    list.push({ t: tm, flag: BOSS_LEVELS.includes(L) ? 'Big Magmo is coming!' : 'Final wave!' });
-    const fin = 4 + L;
+    list.push({ t: tm, flag: L === NLEVELS ? 'Three Magmos at once!' : BOSS_LEVELS.includes(L) ? 'Big Magmo is coming!' : 'Final wave!' });
+    const fin = 4 + Math.min(L, 12) + Math.floor(Math.max(0, L - 12) / 8);
     for (let k = 0; k < fin; k++) list.push({ t: tm + 3 + k * 1.1, type: k % 2 ? types[Math.floor(Math.random() * types.length)] : 'flicker', row: lanes[k % lanes.length] });
     if (BOSS_LEVELS.includes(L)) list.push({ t: tm + 5, type: 'magmo', row: 2 });
+    if (L === NLEVELS) { list.push({ t: tm + 14, type: 'magmo', row: 0 }); list.push({ t: tm + 14, type: 'magmo', row: 4 }); }
     return list.sort((a, b) => a.t - b.t);
   }
 
@@ -586,7 +603,7 @@
   function crewAt(row, col) { return crew.find(p => p.row === row && p.col === col); }
   function addFoe(type, row, x = 9.5, small = false) {
     const d = FOES[type];
-    const lvMul = 1 + (level - 1) * 0.05;
+    const lvMul = type === 'magmo' ? 1 + (levelMul(level) - 1) * 0.6 : levelMul(level);
     const e = { type, row, x, hp: d.hp * lvMul * (small ? 0.45 : 1), maxHp: d.hp * lvMul * (small ? 0.45 : 1), armor: (d.armor || 0) * lvMul, eating: null, slowT: 0, flash: 0, seed: Math.random(), jumped: false, jump: 0, small, spawnT: 0, ignT: 2.2, throwT: 7 };
     if (type === 'magmo') Sound.boss();
     foes.push(e);
@@ -652,7 +669,7 @@
       else addFoe(s.type, s.row);
     }
     G.skyT -= dt;
-    if (G.skyT <= 0) { G.skyT = rnd(7, 10); spawnDrop(Math.floor(rnd(0, 5)), rnd(1, 8.5), 25, true); }
+    if (G.skyT <= 0) { G.skyT = rnd(7, 10) * WORLDS[G.world].rain; spawnDrop(Math.floor(rnd(0, 5)), rnd(1, 8.5), 25, true); }
     for (const k in G.cds) G.cds[k] = Math.max(0, G.cds[k] - dt);
     // crew
     for (let i = crew.length - 1; i >= 0; i--) {
@@ -759,7 +776,7 @@
       if (f.int >= 1) {
         f.spreadT -= dt;
         if (f.spreadT <= 0) {
-          f.spreadT = 8;
+          f.spreadT = WORLDS[G.world].spread;
           const opts = [[f.row - 1, f.col], [f.row + 1, f.col], [f.row, f.col - 1]].filter(([r, c]) => r >= 0 && r < ROWS && c >= 0 && !fireAt(r, c));
           if (opts.length) { const [r, c] = opts[Math.floor(Math.random() * opts.length)]; ignite(r, c, 0.15); for (let k = 0; k < 5; k++) part(r, c + 0.5, { col: '#ffb030', sp: 2, size: 0.05, up: 2 }); }
         }
@@ -838,17 +855,18 @@
   }
 
   // ---------- Background (cached) ----------
-  let bgCache = null;
+  let bgCache = null, bgWorld = 0;
   function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a); x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; }; }
   function rr2(b, x, y, w, h, r) { b.beginPath(); b.moveTo(x + r, y); b.arcTo(x + w, y, x + w, y + h, r); b.arcTo(x + w, y + h, x, y + h, r); b.arcTo(x, y + h, x, y, r); b.arcTo(x, y, x + w, y, r); b.closePath(); }
   function cellRect(r, c) { if (!lay.portrait) return [lay.bx + c * lay.cell, lay.by + r * lay.cell]; return [lay.bx + r * lay.cell, lay.by + (8 - c) * lay.cell]; }
   function buildBg() {
     const c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
     const b = c.getContext('2d'); b.scale(DPR, DPR);
-    const sky = b.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#9fd6f2'); sky.addColorStop(1, '#6a9ab8'); b.fillStyle = sky; b.fillRect(0, 0, W, H);
+    const WP = WORLDS[bgWorld] || WORLDS[0];
+    const sky = b.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, WP.sky[0]); sky.addColorStop(1, WP.sky[1]); b.fillStyle = sky; b.fillRect(0, 0, W, H);
     const rand = mulberry(11);
     // little town houses in the background
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 30 * WP.house; i++) {
       const x = rand() * W, y = rand() * H, w = 30 + rand() * 50, h = 26 + rand() * 40;
       const cols = ['#f2c48a', '#e89a8a', '#b8d48a', '#f2e0a0', '#a8c8e8'];
       b.globalAlpha = 0.45; b.fillStyle = cols[Math.floor(rand() * cols.length)]; b.fillRect(x, y, w, h);
@@ -858,17 +876,20 @@
     }
     const cl = lay.cell;
     // scorched path where the critters come from
-    b.fillStyle = '#7a6a5e';
+    if (bgWorld === 1) for (let i = 0; i < 40; i++) { const x = rand() * W, y = rand() * H, s = 14 + rand() * 22; b.fillStyle = 'rgba(30,100,50,0.5)'; b.beginPath(); b.moveTo(x, y - s * 1.6); b.lineTo(x + s * 0.7, y); b.lineTo(x - s * 0.7, y); b.closePath(); b.fill(); }
+    if (bgWorld === 2) for (let i = 0; i < 22; i++) { const x = rand() * W, y = rand() * H, s = 10 + rand() * 14; b.fillStyle = 'rgba(70,140,70,0.55)'; rr2(b, x - s * 0.3, y - s * 1.6, s * 0.6, s * 1.6, s * 0.3); b.fill(); rr2(b, x - s * 0.9, y - s, s * 0.4, s * 0.7, s * 0.2); b.fill(); rr2(b, x + s * 0.5, y - s * 1.2, s * 0.4, s * 0.7, s * 0.2); b.fill(); }
+    if (bgWorld === 5) for (let i = 0; i < 6; i++) { const x = rand() * W, y = rand() * H * 0.6, s = 50 + rand() * 60; b.fillStyle = 'rgba(90,40,40,0.35)'; b.beginPath(); b.moveTo(x - s, y + s * 0.8); b.lineTo(x - s * 0.2, y); b.lineTo(x + s * 0.2, y); b.lineTo(x + s, y + s * 0.8); b.closePath(); b.fill(); b.fillStyle = 'rgba(255,120,40,0.5)'; b.beginPath(); b.ellipse(x, y + 2, s * 0.2, s * 0.06, 0, 0, TAU); b.fill(); }
+    b.fillStyle = WP.path;
     if (!lay.portrait) rr2(b, lay.bx + lay.bw - cl * 0.05, lay.by - cl * 0.1, cl * 1.2, lay.bh + cl * 0.2, cl * 0.2);
     else rr2(b, lay.bx - cl * 0.1, lay.by - cl * 0.95, lay.bw + cl * 0.2, cl * 1.1, cl * 0.2);
     b.fill();
     b.fillStyle = 'rgba(40,30,20,0.35)'; for (let i = 0; i < 26; i++) { let x, y; if (!lay.portrait) { x = lay.bx + lay.bw + rand() * cl * 1.05; y = lay.by + rand() * lay.bh; } else { x = lay.bx + rand() * lay.bw; y = lay.by - cl * 0.9 + rand() * cl; } b.beginPath(); b.ellipse(x, y, 4 + rand() * 6, 3 + rand() * 3, 0, 0, TAU); b.fill(); }
     // plaza
-    b.fillStyle = '#5a5a6a'; rr2(b, lay.bx - 6, lay.by - 6, lay.bw + 12, lay.bh + 12, 14); b.fill();
+    b.fillStyle = WP.edge; rr2(b, lay.bx - 6, lay.by - 6, lay.bw + 12, lay.bh + 12, 14); b.fill();
     for (let r = 0; r < ROWS; r++) for (let cc = 0; cc < COLS; cc++) {
       const [x, y] = cellRect(r, cc);
       const even = (r + cc) % 2 === 0;
-      b.fillStyle = even ? '#e8dcc6' : '#d8cab0'; b.fillRect(x, y, cl + 0.5, cl + 0.5);
+      b.fillStyle = even ? WP.plaza[0] : WP.plaza[1]; b.fillRect(x, y, cl + 0.5, cl + 0.5);
       // cobblestones
       for (let k = 0; k < 6; k++) {
         const sx = x + (k % 3 + 0.5) * cl / 3 + (rand() - 0.5) * cl * 0.06, sy = y + (Math.floor(k / 3) + 0.5) * cl / 2 + (rand() - 0.5) * cl * 0.06;
@@ -889,6 +910,9 @@
     };
     if (!lay.portrait) brick(lay.bx - cl * 0.48, lay.by - 6, cl * 0.36, lay.bh + 12);
     else brick(lay.bx - 6, lay.by + lay.bh + cl * 0.1, lay.bw + 12, cl * 0.3);
+    if (WP.tint) { b.fillStyle = WP.tint; b.fillRect(0, 0, W, H); }
+    if (bgWorld === 4) { const sr = mulberry(99); for (let i = 0; i < 60; i++) { b.fillStyle = 'rgba(255,255,220,' + (0.3 + sr() * 0.6) + ')'; b.beginPath(); b.arc(sr() * W, sr() * H, 0.8 + sr() * 1.6, 0, TAU); b.fill(); } }
+    if (bgWorld === 3) { const sr = mulberry(55); b.fillStyle = 'rgba(255,255,255,0.6)'; for (let i = 0; i < 50; i++) { b.beginPath(); b.arc(sr() * W, sr() * H, 1 + sr() * 2.5, 0, TAU); b.fill(); } }
     bgCache = c;
   }
 
@@ -1158,12 +1182,19 @@
   function renderLevels() {
     renderMenuBg(); overlay(0.55);
     buttons = [];
-    txt('Choose a level', W / 2, Math.max(40, H * 0.09), Math.min(40, W * 0.08), '#fff6c0');
-    const cols = W > H ? 6 : 3, rows = Math.ceil(NLEVELS / cols);
-    const size = Math.min((W * 0.86) / cols, (H * 0.66) / rows) - 12;
-    const ox = (W - cols * (size + 12)) / 2 + 6, oy = H * 0.17;
-    for (let i = 0; i < NLEVELS; i++) {
-      const c = i % cols, r = Math.floor(i / cols), x = ox + c * (size + 12), y = oy + r * (size + 12);
+    const Wd = WORLDS[levelPage];
+    let wStars = 0; for (let i = Wd.from; i <= Wd.to; i++) wStars += meta.stars[i - 1] || 0;
+    txt('World ' + (levelPage + 1) + ': ' + Wd.name, W / 2, Math.max(36, H * 0.07), Math.min(34, W * 0.065), '#fff6c0');
+    txt('★ ' + wStars + ' / ' + (Wd.to - Wd.from + 1) * 3, W / 2, Math.max(36, H * 0.07) + Math.min(34, W * 0.065) * 0.95, Math.min(20, W * 0.045), '#ffe14a', 'center', 'rgba(60,40,0,0.8)');
+    const cnt = Wd.to - Wd.from + 1;
+    const cols = W > H ? 7 : 4, rows = Math.ceil(cnt / cols);
+    const size = Math.min((W - 150) / cols, (H * 0.62) / rows) - 10;
+    const ox = (W - cols * (size + 10)) / 2 + 5, oy = H * 0.17;
+    if (levelPage > 0) button('wprev', 12, H / 2 - 30, 48, 60, '‹', { color: ['#e0e6f0', '#8a98b0'], stroke: '#3a4458', ts: 'rgba(30,40,60,0.9)', fs: 34 });
+    if (levelPage < WORLDS.length - 1) button('wnext', W - 60, H / 2 - 30, 48, 60, '›', { color: ['#e0e6f0', '#8a98b0'], stroke: '#3a4458', ts: 'rgba(30,40,60,0.9)', fs: 34 });
+    for (let j = 0; j < cnt; j++) {
+      const i = Wd.from - 1 + j;
+      const c = j % cols, r = Math.floor(j / cols), x = ox + c * (size + 10), y = oy + r * (size + 10);
       const locked = i + 1 > meta.unlocked;
       const boss = BOSS_LEVELS.includes(i + 1);
       if (locked) { g.fillStyle = 'rgba(0,0,0,0.35)'; rr(x, y, size, size, 14); g.fill(); lockIcon(x + size / 2, y + size / 2, size * 0.14); continue; }
@@ -1279,7 +1310,9 @@
     Sound.click();
     if (id === 'mute') { Sound.toggle(); return; }
     if (id === 'play') { newLevel(Math.min(meta.unlocked, NLEVELS)); return; }
-    if (id === 'levels') { setState('levels'); return; }
+    if (id === 'levels') { levelPage = Math.max(0, worldOf(Math.min(meta.unlocked, NLEVELS))); setState('levels'); return; }
+    if (id === 'wprev') { levelPage = Math.max(0, levelPage - 1); return; }
+    if (id === 'wnext') { levelPage = Math.min(WORLDS.length - 1, levelPage + 1); return; }
     if (id === 'shop') { setState('shop'); return; }
     if (id === 'back' || id === 'menu') { setState('menu'); paused = false; return; }
     if (id.startsWith('lv')) { newLevel(+id.slice(2)); return; }
@@ -1335,7 +1368,7 @@
 
   // test hooks (harmless)
   window.__hw = {
-    get state() { return state; }, daily, Ads, press: (id) => onButton(id), get buttons() { return buttons.map(b => b.id); }, get G() { return G; }, crew, foes, fires, meta, start: newLevel,
+    get state() { return state; }, WORLDS, NLEVELS, BOSS_LEVELS, setUpg: (n) => { for (const k in meta.upg) meta.upg[k] = n; }, CREW, daily, Ads, press: (id) => onButton(id), get buttons() { return buttons.map(b => b.id); }, get G() { return G; }, crew, foes, fires, meta, start: newLevel,
     spawn: (type, r, x) => addFoe(type, r, x), ignite: (r, c) => ignite(r, c, 1),
     setState, collectAll: () => drops.forEach(collectDrop), douseAll: () => fires.slice().forEach(f => douse(f, true)),
     step: (n) => { for (let i = 0; i < n && state === 'play' && G && !G.lost && !G.won; i++) step(0.05); },
