@@ -51,6 +51,7 @@
       shop_coins:     { on: true, cooldownSec: 300, dailyLimit: 12 },
       daily_x2:       { on: true, dailyLimit: 1 },
       try_crew:       { on: true, cooldownSec: 180, dailyLimit: 10 }, // try a crew member before it unlocks
+      free_upgrade:   { on: true, cooldownSec: 900, dailyLimit: 6 },  // one free crew level every 15 minutes
       between_levels: { on: true }
     }
   });
@@ -182,8 +183,8 @@
   const meta = {
     unlocked: store.get('unlocked', 1), stars: store.get('stars', []), coins: store.get('coins', 0),
     upg: store.get('upg', { water: 0, dmg: 0, hp: 0, cd: 0 }), seenFire: store.get('seenFire', false),
-    slotBuy: store.get('slotBuy', 0), squad: store.get('squad', []),
-    save() { store.set('unlocked', this.unlocked); store.set('stars', this.stars); store.set('coins', this.coins); store.set('upg', this.upg); store.set('seenFire', this.seenFire); store.set('slotBuy', this.slotBuy); store.set('squad', this.squad); }
+    slotBuy: store.get('slotBuy', 0), squad: store.get('squad', []), plv: store.get('plv', {}),
+    save() { store.set('unlocked', this.unlocked); store.set('stars', this.stars); store.set('coins', this.coins); store.set('upg', this.upg); store.set('seenFire', this.seenFire); store.set('slotBuy', this.slotBuy); store.set('squad', this.squad); store.set('plv', this.plv); }
   };
   const UPGRADES = [
     { id: 'water', name: 'Full Tank',     desc: '+25 starting water' },
@@ -198,6 +199,11 @@
   const dailyAmount = () => 60 + meta.unlocked * 10;
   const shopAdAmount = () => 50 + meta.unlocked * 15;
   const MAXUP = 10;
+  // per-crew levels: Lv 1..8, each step +12% power and health (water makers: faster drops)
+  const PMAX = 8;
+  const plv = (k) => (meta.plv[k] || 0);
+  const pMul = (k) => 1 + plv(k) * 0.12;
+  const pCost = (k) => [120, 240, 420, 650, 950, 1300, 1750][plv(k)] || 0;
   if (meta.unlocked === 12 && (meta.stars[11] || 0) > 0) { meta.unlocked = 13; meta.save(); } // migration from the 12-level version
 
   // ---------- Game state ----------
@@ -815,14 +821,14 @@
   // ---------- Entities ----------
   function addCrew(type, row, col) {
     const d = CREW[type];
-    const hp = Math.round(d.hp * (1 + meta.upg.hp * 0.2));
+    const hp = Math.round(d.hp * (1 + meta.upg.hp * 0.2) * (d.hp >= 999 ? 1 : pMul(type)));
     const p = { type, row, col, x: col + 0.5, hp, maxHp: hp, timer: type === 'hydrant' ? 3.5 : type === 'tower' ? 4.5 : rnd(0.2, 0.6), kick: 0, hurtT: 0, seed: Math.random(), pop: 0.4, fuse: type === 'foam' ? 0.9 : type === 'truck' ? 0.8 : -1, spin: 0, arm: type === 'puddle' ? 9 : 0 };
     crew.push(p);
     for (let i = 0; i < 10; i++) part(row, col + 0.5, { col: i % 2 ? '#8ad0ff' : '#ffffff', sp: 2.2, life: 0.6, size: 0.06, grav: 6 });
     return p;
   }
   function putShell(p) {
-    p.shell = p.shellMax = Math.round(CREW.blanket.hp * (1 + meta.upg.hp * 0.2)); p.pop = 0.4;
+    p.shell = p.shellMax = Math.round(CREW.blanket.hp * (1 + meta.upg.hp * 0.2) * pMul('blanket')); p.pop = 0.4;
     for (let i = 0; i < 10; i++) part(p.row, p.x, { col: i % 2 ? '#ffb04a' : '#e8eef8', sp: 2.2, life: 0.6, size: 0.06, grav: 6 });
   }
   function crewAt(row, col) { return crew.find(p => p.row === row && p.col === col); }
@@ -902,8 +908,8 @@
       p.kick = Math.max(0, p.kick - dt * 4); p.hurtT -= dt; p.pop = Math.max(0, p.pop - dt);
       if (p.hp <= 0) { crew.splice(i, 1); steam(p.row, p.x, 6); for (let k = 0; k < 8; k++) part(p.row, p.x, { col: '#8a8a9a', sp: 2.5, size: 0.07 }); Sound.whoosh(); continue; }
       const d = CREW[p.type];
-      if (p.type === 'hydrant') { p.timer -= dt; if (p.timer <= 0) { p.timer = 10; spawnDrop(p.row, p.x, 25); Sound.tone(880, 0.1, 'sine', 0.12, 1320); } continue; }
-      if (p.type === 'tower') { p.timer -= dt; if (p.timer <= 0) { p.timer = 11; spawnDrop(p.row, p.x, 50); Sound.tone(660, 0.12, 'sine', 0.14, 1320); } continue; }
+      if (p.type === 'hydrant') { p.timer -= dt; if (p.timer <= 0) { p.timer = 10 / (1 + plv('hydrant') * 0.06); spawnDrop(p.row, p.x, 25); Sound.tone(880, 0.1, 'sine', 0.12, 1320); } continue; }
+      if (p.type === 'tower') { p.timer -= dt; if (p.timer <= 0) { p.timer = 11 / (1 + plv('tower') * 0.06); spawnDrop(p.row, p.x, 50); Sound.tone(660, 0.12, 'sine', 0.14, 1320); } continue; }
       if (p.type === 'foam') { p.fuse -= dt; if (p.fuse <= 0) { foamBurst(p); crew.splice(i, 1); } continue; }
       if (p.type === 'truck') { p.fuse -= dt; if (p.fuse <= 0) { truckRun(p); crew.splice(i, 1); } continue; }
       if (p.type === 'sandbag' || p.type === 'door' || p.type === 'whistle' || p.type === 'blanket' || TRAPS[p.type]) continue;
@@ -911,7 +917,7 @@
         if (p.arm > 0) { p.arm -= dt; if (p.arm <= 0) { p.pop = 0.4; Sound.tone(520, 0.12, 'sine', 0.15, 880); } continue; }
         if (foes.some(e => !e.dead && e.row === p.row && Math.abs(e.x - p.x) < 0.7 && e.jump <= 0)) {
           Sound.splash(); Sound.foam(); shake = 0.25;
-          for (const e of foes) if (!e.dead && e.row === p.row && Math.abs(e.x - p.x) <= 0.9) damage(e, e.type === 'magmo' ? 900 : 700 * levelMul(level), 'quiet');
+          for (const e of foes) if (!e.dead && e.row === p.row && Math.abs(e.x - p.x) <= 0.9) damage(e, (e.type === 'magmo' ? 900 : 700) * pMul('puddle') * (e.type === 'magmo' ? 1 : levelMul(level)), 'quiet');
           const f = fireAt(p.row, p.col); if (f) douse(f);
           for (let k = 0; k < 24; k++) part(p.row, p.x + rnd(-0.5, 0.5), { col: ['#2f8fe0', '#bfe8ff', '#ffffff', '#6ac0ff'][k % 4], sp: 3.2, size: rnd(0.05, 0.11), up: 2.2, star: k % 6 === 0 });
           floatTxt(p.row, p.x, 'SPLASH!', '#d8f2ff'); crew.splice(i, 1);
@@ -923,7 +929,7 @@
         if (p.timer <= 0) {
           p.timer = 1;
           for (const q of crew) if (q !== p && Math.abs(q.row - p.row) <= 1 && Math.abs(q.col - p.col) <= 1 && q.hp < q.maxHp && q.hp > 0 && !TRAPS[q.type]) {
-            q.hp = Math.min(q.maxHp, q.hp + 14 + q.maxHp * 0.012); p.kick = 0.6;
+            q.hp = Math.min(q.maxHp, q.hp + (14 + q.maxHp * 0.012) * pMul('medic')); p.kick = 0.6;
             if (Math.random() < 0.6) part(q.row, q.x, { col: '#ff8aa8', sp: 1, size: 0.05, up: 2.2, grav: -1, life: 0.6, star: true });
           }
         }
@@ -935,7 +941,7 @@
           const near = foes.filter(e => !e.dead && e.row === p.row && e.x - p.x > -0.15 && e.x - p.x < 1.6 && e.type !== 'magmo' && e.jump <= 0);
           if (near.length) {
             p.timer = 3.5; p.puff = 0.8; p.kick = 1; Sound.whoosh();
-            for (const e of near) { e.x = Math.min(9.3, e.x + 1.2); e.eating = null; e.slowT = Math.max(e.slowT, 0.6); damage(e, 10, 'quiet'); }
+            for (const e of near) { e.x = Math.min(9.3, e.x + 1.2); e.eating = null; e.slowT = Math.max(e.slowT, 0.6); damage(e, 10 * pMul('fan'), 'quiet'); }
             for (let k = 0; k < 14; k++) part(p.row, p.x + 0.4 + k * 0.08, { col: 'rgba(230,245,255,0.9)', sp: 1.6, size: rnd(0.05, 0.1), up: 0.6, grav: -0.5, life: 0.8 });
           } else p.timer = 0.2;
         }
@@ -952,19 +958,19 @@
           p.timer = d.rate; p.kick = 1;
           if (p.type === 'pup' || p.type === 'bomber') {
             const tx = target.x - FOES[target.type].spd * 0.9;
-            shots.push({ kind: 'balloon', big: p.type === 'bomber', row: p.row, x: p.x, x0: p.x, x1: Math.max(p.x + 0.3, tx), t: 0, dur: p.type === 'bomber' ? 1.0 : 0.9, dmg: d.dmg }); Sound.balloon();
+            shots.push({ kind: 'balloon', big: p.type === 'bomber', row: p.row, x: p.x, x0: p.x, x1: Math.max(p.x + 0.3, tx), t: 0, dur: p.type === 'bomber' ? 1.0 : 0.9, dmg: d.dmg * pMul(p.type) }); Sound.balloon();
           } else if (p.type === 'triple') {
-            for (const r of [p.row - 1, p.row, p.row + 1]) if (r >= 0 && r < ROWS) shots.push({ kind: 'jet', row: r, x: p.x + 0.25, dmg: d.dmg, spd: 6 });
+            for (const r of [p.row - 1, p.row, p.row + 1]) if (r >= 0 && r < ROWS) shots.push({ kind: 'jet', row: r, x: p.x + 0.25, dmg: d.dmg * pMul(p.type), spd: 6 });
             Sound.spray();
           } else if (p.type === 'washer') {
-            shots.push({ kind: 'pierce', row: p.row, x: p.x + 0.3, dmg: d.dmg, spd: 7.5, hit: new Set() }); Sound.spray();
+            shots.push({ kind: 'pierce', row: p.row, x: p.x + 0.3, dmg: d.dmg * pMul(p.type), spd: 7.5, hit: new Set() }); Sound.spray();
           } else if (p.type === 'drone') {
-            shots.push({ kind: 'drone', row: p.row, x: p.x + 0.3, dmg: d.dmg, spd: 7, air: true }); Sound.spray();
+            shots.push({ kind: 'drone', row: p.row, x: p.x + 0.3, dmg: d.dmg * pMul(p.type), spd: 7, air: true }); Sound.spray();
           } else if (p.type === 'cannon') {
-            shots.push({ kind: 'blast', row: p.row, x: p.x + 0.35, dmg: d.dmg, spd: 5.5, hit: new Set() }); Sound.cannon();
+            shots.push({ kind: 'blast', row: p.row, x: p.x + 0.35, dmg: d.dmg * pMul(p.type), spd: 5.5, hit: new Set() }); Sound.cannon();
           } else {
-            shots.push({ kind: p.type === 'sprinkler' ? 'mist' : 'jet', row: p.row, x: p.x + 0.3, dmg: d.dmg, spd: 6.5 });
-            if (p.type === 'twins') shots.push({ kind: 'jet', row: p.row, x: p.x + 0.02, dmg: d.dmg, spd: 6.5 });
+            shots.push({ kind: p.type === 'sprinkler' ? 'mist' : 'jet', row: p.row, x: p.x + 0.3, dmg: d.dmg * pMul(p.type), spd: 6.5 });
+            if (p.type === 'twins') shots.push({ kind: 'jet', row: p.row, x: p.x + 0.02, dmg: d.dmg * pMul(p.type), spd: 6.5 });
             if (p.type === 'sprinkler') Sound.mist(); else Sound.spray();
           }
         } else p.timer = 0.15;
@@ -1019,7 +1025,7 @@
       if (e.jump > 0) { e.jump -= dt; e.x -= dt * 1.3; continue; }
       if (e.vr == null) e.vr = e.row; e.vr += (e.row - e.vr) * Math.min(1, dt * 6);
       const mat = crew.find(p => TRAPS[p.type] && p.row === e.row && Math.abs(p.x - e.x) < 0.55);
-      if (mat) { e.matT = (e.matT || 0) - dt; if (e.matT <= 0) { e.matT = 0.5; damage(e, 30, 'quiet'); e.slowT = Math.max(e.slowT, 0.6); part(e.row, e.x, { col: '#8ad0ff', sp: 1.5, size: 0.04, life: 0.3 }); } }
+      if (mat) { e.matT = (e.matT || 0) - dt; if (e.matT <= 0) { e.matT = 0.5; damage(e, 30 * pMul('mat'), 'quiet'); e.slowT = Math.max(e.slowT, 0.6); part(e.row, e.x, { col: '#8ad0ff', sp: 1.5, size: 0.04, life: 0.3 }); } }
       const food = crew.find(p => !TRAPS[p.type] && p.row === e.row && e.x - p.x < 0.62 && e.x - p.x > -0.1);
       if (food && e.type === 'puff' && !e.jumped && food.type !== 'door') { e.jumped = true; e.jump = 0.8; Sound.whoosh(); continue; }
       if (food && food.type === 'whistle' && e.type !== 'magmo') {
@@ -1106,14 +1112,14 @@
 
   function truckRun(p) {
     Sound.cannon(); Sound.foam(); shake = 0.35;
-    for (const e of foes) if (!e.dead && e.row === p.row) damage(e, e.type === 'magmo' ? 900 : 1300, 'quiet');
+    for (const e of foes) if (!e.dead && e.row === p.row) damage(e, (e.type === 'magmo' ? 900 : 1300) * pMul('truck'), 'quiet');
     for (const f of fires.slice()) if (f.row === p.row) douse(f);
     for (let i = 0; i < 46; i++) part(p.row + rnd(-0.25, 0.25), rnd(0.2, 9.2), { col: ['#2f8fe0', '#bfe8ff', '#ffffff', '#6ac0ff'][i % 4], sp: 2.2, size: rnd(0.07, 0.14), up: 1.5, grav: 1, life: 0.9 });
     floatTxt(p.row, p.x + 1.5, 'WHOOSH!', '#d8f2ff');
   }
   function foamBurst(p) {
     Sound.foam(); shake = 0.45;
-    for (const e of foes) if (!e.dead && Math.abs(e.row - p.row) <= 1 && Math.abs(e.x - p.x) <= 1.5) damage(e, 1200, 'quiet');
+    for (const e of foes) if (!e.dead && Math.abs(e.row - p.row) <= 1 && Math.abs(e.x - p.x) <= 1.5) damage(e, 1200 * pMul('foam'), 'quiet');
     for (const f of fires.slice()) if (Math.abs(f.row - p.row) <= 1 && Math.abs(f.col - p.col) <= 1) douse(f);
     for (let i = 0; i < 46; i++) part(p.row + rnd(-1, 1), p.x + rnd(-1.2, 1.2), { col: ['#ffffff', '#e6f6ff', '#bfe8ff', '#ffffff'][i % 4], sp: 3, size: rnd(0.07, 0.16), up: 1.5, grav: 1, life: rnd(0.8, 1.3), star: i % 9 === 0 });
     floatTxt(p.row, p.x, 'FOAM!', '#ffffff');
@@ -1474,12 +1480,14 @@
     txt('Brave firefighters vs. silly fire critters!', W / 2, H * 0.2 + s * 1.75, Math.max(14, s * 0.2), '#fff');
     buttons = [];
     const bw = Math.min(W * 0.62, 300), bh = Math.min(H * 0.1, 66), bx = (W - bw) / 2;
-    let by = H * 0.56;
+    let by = H * 0.52;
     const nextL = Math.min(meta.unlocked, NLEVELS);
     button('play', bx, by, bw, bh, meta.unlocked > 1 ? 'PLAY  •  LEVEL ' + nextL : 'PLAY');
     by += bh * 1.25;
     button('levels', bx, by, bw * 0.48, bh * 0.8, 'LEVELS', { color: ['#ffe36a', '#f2a81a'], stroke: '#7a4a06', ts: 'rgba(100,50,0,0.9)', fs: bh * 0.3 });
     button('shop', bx + bw * 0.52, by, bw * 0.48, bh * 0.8, 'UPGRADES', { color: ['#9fd8ff', '#3a8ad6'], stroke: '#123a6a', ts: 'rgba(10,30,70,0.9)', fs: bh * 0.3 });
+    by += bh * 0.8 + bh * 0.3;
+    button('book', bx, by, bw, bh * 0.8, '🚒  MY CREW  ' + unlockedCrew().length + '/' + Object.keys(CREW).length, { color: ['#ffb07a', '#e0401e'], stroke: '#5a0a0a', ts: 'rgba(90,10,0,0.9)', fs: bh * 0.3 });
     by += bh * 0.8 + bh * 0.3;
     if (!daily.claimed) button('daily', bx, by, bw, bh * 0.75, '🎁  Daily gift +' + dailyAmount(), { color: ['#ffd0f0', '#e060b0'], stroke: '#6a1050', ts: 'rgba(90,10,60,0.9)', fs: bh * 0.28 });
     else if (!daily.doubled) adButton('ad_daily', 'daily_x2', bx, by, bw, bh * 0.75, '▶  Daily gift x2  +' + dailyAmount());
@@ -1596,6 +1604,63 @@
     button('squad_back', W / 2 - bw * 1.5 - 10, by, bw, 54, 'BACK', { color: ['#e0e6f0', '#8a98b0'], stroke: '#3a4458', ts: 'rgba(30,40,60,0.9)', fs: Math.min(20, bw * 0.17) });
     button('squad_rec', W / 2 - bw / 2, by, bw, 54, 'BEST CREW', { color: ['#9fd8ff', '#3a8ad6'], stroke: '#123a6a', ts: 'rgba(10,30,70,0.9)', fs: Math.min(18, bw * 0.13) });
     button('squad_go', W / 2 + bw / 2 + 10, by, bw, 54, 'START!', { color: squadSel.length ? ['#ffb07a', '#e0401e'] : ['#ccc', '#999'], stroke: '#5a0a0a', ts: 'rgba(90,10,0,0.9)', fs: Math.min(22, bw * 0.17) });
+  }
+  let bookSel = null, bookPop = 0;
+  const unlockedCrew = () => crewForLevel(Math.min(meta.unlocked, NLEVELS));
+  const unlockAt = (k) => { const i = UNLOCK_ORDER.indexOf(k); if (i >= 0) return Math.max(1, i); const e = LATE_UNLOCK.find(e => e[0] === k); return e ? e[1] : 1; };
+  function renderBook() {
+    renderMenuBg(); overlay(0.62); buttons = [];
+    bookPop = Math.max(0, bookPop - 1 / 60);
+    const all = Object.keys(CREW), have = unlockedCrew();
+    const portrait = H > W;
+    const ty = portrait && W < 560 ? 84 : Math.max(34, H * 0.06);
+    txt('My Crew', W / 2, ty, Math.min(36, W * 0.075), '#fff6c0');
+    coinsLabel(16, 16);
+    const cols = portrait ? 6 : 7, rows = Math.ceil(all.length / cols);
+    const gw = portrait ? W - 24 : W * 0.5, gx = portrait ? 12 : 20, gy = Math.max(64, H * 0.12, ty + 26);
+    const gh = portrait ? H * (H < 760 ? 0.31 : 0.4) : H - gy - 90;
+    const cs = Math.min(70, gw / cols - 6, gh / rows / 1.15 - 6);
+    const gx0 = gx + (gw - cols * (cs + 6) + 6) / 2;
+    all.forEach((k, i) => {
+      const x = gx0 + (i % cols) * (cs + 6), y = gy + Math.floor(i / cols) * (cs * 1.15 + 6);
+      if (!have.includes(k)) {
+        g.fillStyle = 'rgba(0,0,0,0.35)'; rr(x, y, cs, cs * 1.15, 10); g.fill();
+        g.save(); g.globalAlpha = 0.35; withCell(x + cs / 2, y + cs * 0.5, cs * 0.75, () => { g.filter = 'brightness(0)'; drawCrew(k, null, true); }); g.restore(); g.filter = 'none';
+        txt('Lv ' + unlockAt(k), x + cs / 2, y + cs * 0.95, cs * 0.2, '#fff', 'center', null, 800);
+        buttons.push({ id: 'bk_' + k, x, y, w: cs, h: cs * 1.15 });
+        return;
+      }
+      miniCard(k, x, y, cs, { hi: bookSel === k });
+      for (let j = 0; j < plv(k); j++) { g.fillStyle = '#ffe14a'; g.save(); g.translate(x + 7 + j * (cs - 14) / 7, y + 7); star(4); g.restore(); }
+      buttons.push({ id: 'bk_' + k, x, y, w: cs, h: cs * 1.15 });
+    });
+    const k = bookSel || 'hydrant', d = CREW[k], ok = have.includes(k);
+    const px = portrait ? 12 : W * 0.53, py = portrait ? gy + rows * (cs * 1.15 + 6) + 8 : gy, pw = portrait ? W - 24 : W * 0.45, ph = portrait ? H - py - 84 : H - gy - 90;
+    g.fillStyle = 'rgba(255,250,240,0.96)'; rr(px, py, pw, ph, 20); g.fill(); g.strokeStyle = '#6a0e0e'; g.lineWidth = 3; g.stroke();
+    const isz = Math.min(ph * 0.42, pw * 0.34, 130) * (1 + bookPop * 0.3);
+    withCell(px + pw * 0.22, py + ph * 0.26, isz, () => drawCrew(k, null, true));
+    const fs = Math.min(24, pw * 0.06);
+    txt(d.name, px + pw * 0.45, py + ph * 0.13, fs, '#4a1a08', 'left', null);
+    txt(d.desc, px + pw * 0.45, py + ph * 0.13 + fs * 1.2, fs * 0.62, '#7a4a28', 'left', null, 700);
+    txt('Cost ' + d.cost + ' water', px + pw * 0.45, py + ph * 0.13 + fs * 2.2, fs * 0.6, '#2f7ab0', 'left', null, 800);
+    if (!ok) txt('🔒 Joins at level ' + unlockAt(k), px + pw / 2, py + ph * 0.62, fs * 0.8, '#7a4a28', 'center', null, 800);
+    else {
+      const lv = plv(k);
+      txt('Level ' + (lv + 1) + ' / ' + PMAX, px + pw * 0.45, py + ph * 0.13 + fs * 3.4, fs * 0.8, '#2f8ae0', 'left', null);
+      const sy = Math.max(py + ph * 0.55, py + ph * 0.13 + fs * 4.4);
+      for (let j = 0; j < PMAX; j++) { g.save(); g.translate(px + pw / 2 + (j - (PMAX - 1) / 2) * Math.min(30, pw / 10), sy); g.fillStyle = j <= lv ? '#ffe14a' : 'rgba(0,0,0,0.15)'; g.strokeStyle = '#8a5208'; g.lineWidth = 1.5; star(Math.min(12, pw / 28)); g.stroke(); g.restore(); }
+      const pow = Math.round((pMul(k) - 1) * 100);
+      const what = (k === 'hydrant' || k === 'tower') ? 'faster drops' : (d.dmg || ['foam', 'truck', 'puddle', 'mat', 'fan'].includes(k)) ? 'power & health' : k === 'medic' ? 'healing & health' : 'health';
+      txt('+' + pow + '% ' + what, px + pw / 2, sy + 24, fs * 0.65, '#7a4a28', 'center', null, 800);
+      const bw = Math.min(pw * 0.44, 200), bh = Math.min(50, ph * 0.16), by = Math.max(sy + 40, py + ph - bh - 14);
+      if (lv >= PMAX - 1) txt('MAX LEVEL!', px + pw / 2, by + bh / 2, fs * 0.9, '#2f8ae0', 'center', null);
+      else {
+        const c = pCost(k);
+        button('pup_lv', px + pw / 2 - bw - 6, by, bw, bh, 'Level up ● ' + c, { color: meta.coins >= c ? ['#ffe36a', '#f2a81a'] : ['#cccccc', '#999999'], stroke: '#7a4a06', ts: 'rgba(100,50,0,0.9)', fs: Math.min(bh * 0.36, bw * 0.1) });
+        adButton('ad_pup', 'free_upgrade', px + pw / 2 + 6, by, bw, bh, '▶  Free level');
+      }
+    }
+    button('back', W / 2 - 80, H - 70, 160, 54, 'BACK', { color: ['#e0e6f0', '#8a98b0'], stroke: '#3a4458', ts: 'rgba(30,40,60,0.9)', fs: 22 });
   }
   function lockIcon(x, y, s) {
     g.save(); g.translate(x, y);
@@ -1718,6 +1783,10 @@
     if (id === 'wprev') { levelPage = Math.max(0, levelPage - 1); return; }
     if (id === 'wnext') { levelPage = Math.min(WORLDS.length - 1, levelPage + 1); return; }
     if (id === 'shop') { setState('shop'); return; }
+    if (id === 'book') { bookSel = bookSel || 'hydrant'; setState('book'); return; }
+    if (id.startsWith('bk_')) { bookSel = id.slice(3); Sound.click(); return; }
+    if (id === 'pup_lv') { const k = bookSel, c = pCost(k); if (plv(k) < PMAX - 1 && meta.coins >= c) { meta.coins -= c; meta.plv[k] = plv(k) + 1; meta.save(); Sound.win(); bookPop = 0.5; } else Sound.deny(); return; }
+    if (id === 'ad_pup') { const k = bookSel; if (plv(k) < PMAX - 1) Ads.rewarded('free_upgrade').then(ok => { if (ok && plv(k) < PMAX - 1) { meta.plv[k] = plv(k) + 1; meta.save(); Sound.win(); bookPop = 0.5; showToast(CREW[k].name + ' leveled up!'); } }); return; }
     if (id === 'back' || id === 'menu') { setState('menu'); paused = false; return; }
     if (id.startsWith('lv')) { startLevel(+id.slice(2)); return; }
     if (id.startsWith('sq_info_')) { squadInfo = id.slice(8); return; }
@@ -1768,6 +1837,7 @@
     } else if (state === 'menu') renderMenu();
     else if (state === 'levels') renderLevels();
     else if (state === 'squad') renderSquad();
+    else if (state === 'book') renderBook();
     else if (state === 'shop') renderShop();
     else if (state === 'win' || state === 'lose') renderEnd();
     else if (state === 'pause') renderPause();
@@ -1785,6 +1855,6 @@
     setState, collectAll: () => drops.forEach(collectDrop), douseAll: () => fires.slice().forEach(f => douse(f, true)),
     step: (n) => { for (let i = 0; i < n && state === 'play' && G && !G.lost && !G.won; i++) step(0.05); },
     buy: (type, r, c) => { const d = CREW[type]; const ex = crewAt(r, c); if (G.water >= d.cost && (!ex || (type === 'blanket' && SHELLABLE(ex))) && G.cds[type] <= 0 && !fireAt(r, c)) { G.water -= d.cost; G.cds[type] = d.cd * (1 - meta.upg.cd * 0.1); if (ex) putShell(ex); else addCrew(type, r, c); return true; } return false; },
-    place: (type, r, c) => { if (!crewAt(r, c)) return addCrew(type, r, c); }, startLevel, recommend, slotsFor, LATE_UNLOCK, crewForLevel, get squad() { return { sel: squadSel, pool: squadPool, tryK: squadTry, L: squadL }; }
+    pMul, press2: null, get bookSel() { return bookSel; }, place: (type, r, c) => { if (!crewAt(r, c)) return addCrew(type, r, c); }, startLevel, recommend, slotsFor, LATE_UNLOCK, crewForLevel, get squad() { return { sel: squadSel, pool: squadPool, tryK: squadTry, L: squadL }; }
   };
 })();
