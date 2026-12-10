@@ -162,9 +162,30 @@
     campfire: { hp: 190, armor: 240, spd: 0.2, burn: 38, ignite: true },
     puff:     { hp: 160, spd: 0.34, burn: 26, ignite: false },
     ember:    { hp: 420, spd: 0.17, burn: 50, ignite: true },
-    magmo:    { hp: 3200, spd: 0.11, burn: 110, ignite: true }
+    magmo:    { hp: 3200, spd: 0.11, burn: 110, ignite: true },
+    lantern:  { hp: 200, spd: 0.22, burn: 36, ignite: true, shield: 180 },
+    kite:     { hp: 170, spd: 0.26, burn: 30, ignite: false, balloon: 70 },
+    popcorn:  { hp: 220, spd: 0.32, burn: 34, ignite: false },
+    bonfire:  { hp: 520, spd: 0.14, burn: 46, ignite: true },
+    kettle:   { hp: 240, spd: 0.22, burn: 34, ignite: false },
+    wisp:     { hp: 230, spd: 0.25, burn: 36, ignite: false },
+    lava:     { hp: 330, spd: 0.21, burn: 40, ignite: true }
   };
-  const FOE_UNLOCK = { flicker: 1, campfire: 2, puff: 3, ember: 4 };
+  // world 1 keeps its four critters; new ones join from world 2 on
+  const FOE_UNLOCK = { flicker: 1, campfire: 2, puff: 3, ember: 4, lantern: 23, kite: 27, popcorn: 38, bonfire: 45, kettle: 53, wisp: 67, lava: 88 };
+  const FOE_NAMES = { lantern: 'Glass Lantern', kite: 'Sky Lantern', popcorn: 'Popcorn Pop', bonfire: 'Bonfire Mama', kettle: 'Steamy Kettle', wisp: 'Smoke Wisp', lava: 'Lava Blob' };
+  const FOE_TIPS = {
+    lantern: 'Its glass blocks water jets. Splash Pup and Water Bomber lob right over it!',
+    kite: 'Floats over your crew! Water Cannon, Hydro Drone and Power Washer reach it.',
+    popcorn: 'Pops over TWO crew members. A Fire Door stops it!',
+    bonfire: 'Brings little flickers along. Cool her down quickly!',
+    kettle: 'Its steam fogs up your crew for a moment. Medic Mia helps!',
+    wisp: 'Too smoky to hit far away. Get ready when it comes closer!',
+    lava: 'Warms itself back up when nobody sprays it. Keep the water coming!'
+  };
+  const BOSS_NAMES = ['Big Magmo', 'Pine Torch', 'Tumble Blaze', 'Steam Furnace', 'Neon Flare', 'Volcano King'];
+  const BOSS_TIPS = ['', 'Its smoke makes crew sleepy for a moment.', 'Sometimes it rolls forward really fast!', 'Fogs up a few crew with a puff of steam.', 'Vanishes for a moment — water flies right through!', 'Warms up the critters around him. Bring big splashes!'];
+  const BOSS_SUMMON = ['flicker', 'flicker', 'popcorn', 'kettle', 'wisp', 'lava'];
   const NLEVELS = 101;
   // 6 worlds; a boss on 6 and every 10 levels, grand finale on 101 (world 1 keeps its gentle curve)
   const WORLDS = [
@@ -177,14 +198,14 @@
   ];
   const worldOf = (L) => WORLDS.findIndex(w => L >= w.from && L <= w.to);
   const BOSS_LEVELS = Array.from({ length: NLEVELS }, (_, i) => i + 1).filter(L => L === 6 || L % 10 === 0 || L === NLEVELS);
-  const levelMul = (L) => L <= 12 ? 1 + (L - 1) * 0.05 : 1.55 + (L - 12) * 0.025;
+  const levelMul = (L) => L <= 12 ? 1 + (L - 1) * 0.05 : 1.55 + (L - 12) * 0.032;
 
   // ---------- Meta progress ----------
   const meta = {
     unlocked: store.get('unlocked', 1), stars: store.get('stars', []), coins: store.get('coins', 0),
     upg: store.get('upg', { water: 0, dmg: 0, hp: 0, cd: 0 }), seenFire: store.get('seenFire', false),
-    slotBuy: store.get('slotBuy', 0), squad: store.get('squad', []), plv: store.get('plv', {}),
-    save() { store.set('unlocked', this.unlocked); store.set('stars', this.stars); store.set('coins', this.coins); store.set('upg', this.upg); store.set('seenFire', this.seenFire); store.set('slotBuy', this.slotBuy); store.set('squad', this.squad); store.set('plv', this.plv); }
+    slotBuy: store.get('slotBuy', 0), squad: store.get('squad', []), plv: store.get('plv', {}), seen: store.get('seen', {}),
+    save() { store.set('unlocked', this.unlocked); store.set('stars', this.stars); store.set('coins', this.coins); store.set('upg', this.upg); store.set('seenFire', this.seenFire); store.set('slotBuy', this.slotBuy); store.set('squad', this.squad); store.set('plv', this.plv); store.set('seen', this.seen); }
   };
   const UPGRADES = [
     { id: 'water', name: 'Full Tank',     desc: '+25 starting water' },
@@ -220,6 +241,9 @@
     const want = ['hydrant', 'tower', 'twins', 'rookie', en.includes('puff') && pool.includes('door') ? 'door' : 'sandbag'];
     if (en.includes('campfire')) want.push('pup', 'bomber');
     if (en.includes('magmo')) want.push('foam', 'truck');
+    if (en.includes('kite')) want.splice(4, 0, 'cannon', 'drone', 'washer');
+    if (en.includes('lantern')) want.push('bomber', 'pup');
+    if (en.includes('kettle')) want.push('medic');
     want.push('cannon', 'bomber', 'washer', 'pup', 'triple', 'sprinkler', 'drone', 'foam', 'truck', 'puddle', 'medic', 'blanket', 'whistle', 'fan', 'mat', 'sandbag', 'door');
     const out = [];
     for (const k of want) if (pool.includes(k) && !out.includes(k)) out.push(k);
@@ -277,11 +301,11 @@
       }
     }
     tm += 6;
-    list.push({ t: tm, flag: L === NLEVELS ? 'Three Magmos at once!' : BOSS_LEVELS.includes(L) ? 'Big Magmo is coming!' : 'Final wave!' });
+    list.push({ t: tm, flag: L === NLEVELS ? 'All the Bosses are here!' : BOSS_LEVELS.includes(L) ? BOSS_NAMES[Math.max(0, WORLDS.findIndex(w => L >= w.from && L <= w.to))] + ' is coming!' : 'Final wave!' });
     const fin = 4 + Math.min(L, 12) + Math.floor(Math.max(0, L - 12) / 8);
     for (let k = 0; k < fin; k++) list.push({ t: tm + 3 + k * 1.1, type: k % 2 ? types[Math.floor(Math.random() * types.length)] : 'flicker', row: lanes[k % lanes.length] });
     if (BOSS_LEVELS.includes(L)) list.push({ t: tm + 5, type: 'magmo', row: 2 });
-    if (L === NLEVELS) { list.push({ t: tm + 14, type: 'magmo', row: 0 }); list.push({ t: tm + 14, type: 'magmo', row: 4 }); }
+    if (L === NLEVELS) { list.push({ t: tm + 14, type: 'magmo', row: 0, boss: 2 }); list.push({ t: tm + 14, type: 'magmo', row: 4, boss: 4 }); }
     return list.sort((a, b) => a.t - b.t);
   }
 
@@ -703,6 +727,7 @@
       }
     }
     if (shelled) { g.restore(); blanketFront(1 - p.shell / p.shellMax); }
+    if (p && p.frozenT > 0) { g.fillStyle = 'rgba(235,242,250,0.6)'; for (const [x, y, r] of [[-18, -20, 18], [14, -26, 20], [0, -4, 24], [-20, 10, 16], [20, 10, 16]]) { g.beginPath(); g.arc(x + Math.sin(t * 2 + x) * 2, y, r, 0, TAU); g.fill(); } }
     g.restore();
   }
 
@@ -747,19 +772,33 @@
     g.fillStyle = damp ? 'rgba(255,255,255,0.6)' : 'rgba(255,250,200,0.85)';
     g.save(); g.translate(0, 10); g.scale(0.55, 0.5); flamePath(w, h, ph + 1.3); g.fill(); g.restore();
   }
+  function magmoHat(b) {
+    g.save();
+    if (b === 1) { g.fillStyle = '#3a8a3a'; g.strokeStyle = '#0a3a0a'; g.lineWidth = 3; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(-26 + i * 4, -22 - i * 12); g.lineTo(0, -48 - i * 12); g.lineTo(26 - i * 4, -22 - i * 12); g.closePath(); g.fill(); g.stroke(); } }
+    else if (b === 2) { g.strokeStyle = '#a8803a'; g.lineWidth = 3; for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + t; g.beginPath(); g.arc(0, -36, 16 + (i % 3) * 4, a, a + 1.2); g.stroke(); } }
+    else if (b === 3) { g.fillStyle = '#8a98b0'; g.strokeStyle = '#2a3448'; g.lineWidth = 3; rr(-10, -56, 20, 26, 4); g.fill(); g.stroke(); g.fillStyle = 'rgba(240,244,250,0.8)'; for (let i = 0; i < 3; i++) { const k = (t * 0.7 + i / 3) % 1; g.beginPath(); g.arc(Math.sin(i) * 6, -60 - k * 30, 5 + k * 8, 0, TAU); g.fill(); } }
+    else if (b === 4) { g.strokeStyle = `hsl(${(t * 120) % 360},90%,65%)`; g.lineWidth = 4; g.beginPath(); g.ellipse(0, -44, 26, 7, 0, 0, TAU); g.stroke(); g.fillStyle = '#fff'; for (const [x, y] of [[-26, -30], [26, -34]]) { g.save(); g.translate(x, y); g.rotate(t); star(5); g.restore(); } }
+    else if (b === 5) { g.fillStyle = rg(0, -44, 26, '#fff4a0', '#f2b01a'); g.strokeStyle = '#7a4a08'; g.lineWidth = 3; g.beginPath(); g.moveTo(-22, -28); g.lineTo(-24, -50); g.lineTo(-12, -40); g.lineTo(0, -56); g.lineTo(12, -40); g.lineTo(24, -50); g.lineTo(22, -28); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#ff4a2a'; g.beginPath(); g.arc(0, -38, 4, 0, TAU); g.fill(); }
+    g.restore();
+  }
   function drawFoe(e) {
-    const sc = e.type === 'magmo' ? 1.75 : e.small ? 0.68 : e.type === 'ember' ? 1.15 : 1;
+    const sc = e.type === 'magmo' ? 1.75 : e.small ? 0.68 : e.type === 'ember' ? 1.15 : e.type === 'bonfire' ? 1.3 : e.type === 'popcorn' ? 0.85 : 1;
+    const flying = e.type === 'kite' && e.fly !== false;
     const hpK = e.type === 'flicker' || e.type === 'ember' ? 0.78 + 0.22 * clamp(e.hp / e.maxHp, 0, 1) : 1;
     const wob = Math.sin(t * 7 + e.seed * 5);
     let sx = 1 + wob * 0.05, sy = 1 - wob * 0.05;
     if (e.eating) { const k = Math.abs(Math.sin(t * 9)); sx += k * 0.1; sy -= k * 0.1; }
     let hop = 0;
-    if (e.type === 'puff') hop = 12 + Math.sin(t * 3 + e.seed * 4) * 5;
+    if (e.type === 'puff' || e.type === 'wisp') hop = 12 + Math.sin(t * 3 + e.seed * 4) * 5;
+    if (e.type === 'popcorn') hop = Math.abs(Math.sin(t * 6 + e.seed)) * 16;
+    if (flying) hop = e.icon ? 6 : 46 + Math.sin(t * 2 + e.seed * 3) * 5;
     if (e.jump > 0) hop = Math.sin((1 - e.jump / 0.8) * Math.PI) * 60 + 12;
     const ph = t + e.seed * 10;
     const damp = e.slowT > 0, flash = e.flash > 0;
     g.save();
-    shadow(28 * sc, 34);
+    const ghosty = (e.type === 'wisp' && (e.x == null || e.x > 6.5)) || e.ghostT > 0;
+    if (ghosty) g.globalAlpha *= 0.35 + Math.sin(t * 4 + e.seed) * 0.1; else if (e.type === 'wisp') g.globalAlpha *= 0.85;
+    shadow(28 * sc * (flying ? 0.6 : 1), 34);
     g.translate(0, -hop);
     g.scale(sc * sx * hpK, sc * sy * hpK); g.translate(0, (1 - sy) * 30);
     const look = lay && lay.portrait ? 0 : -0.6;
@@ -804,15 +843,63 @@
         g.beginPath(); g.moveTo(-22, -4); g.lineTo(-10, 4); g.lineTo(-16, 18); g.moveTo(14, -10); g.lineTo(20, 4); g.lineTo(28, 8); g.moveTo(4, 26); g.lineTo(10, 18); g.stroke();
       }
       eyes(-5, 4, 9, 6.5, blinkOf(e.seed), look); cheeks(-5, 15, 16, 4.5, 'rgba(255,110,60,0.6)'); smile(-5, 18, 8, e.eating ? 0.9 : 0.2);
+    } else if (e.type === 'lantern') {
+      g.fillStyle = '#4a3a2a'; g.strokeStyle = '#1a0e06'; g.lineWidth = 3; rr(-22, 22, 44, 10, 4); g.fill(); g.stroke(); rr(-16, -40, 32, 8, 3); g.fill(); g.stroke();
+      g.strokeStyle = '#4a3a2a'; g.lineWidth = 3; g.beginPath(); g.arc(0, -44, 8, Math.PI, TAU); g.stroke();
+      g.save(); g.translate(0, 0); g.scale(0.62, 0.62); drawFlame(30, 60, ph, damp, flash); g.restore();
+      eyes(-3, -2, 7, 5.5, blinkOf(e.seed), look); smile(-3, 8, 6, e.eating ? 0.9 : 0.2);
+      if (e.shield > 0) { g.fillStyle = `rgba(200,235,255,${0.25 + 0.25 * e.shield / e.shieldMax})`; g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 2.5; rr(-20, -32, 40, 54, 8); g.fill(); g.stroke(); g.strokeStyle = '#4a3a2a'; g.lineWidth = 3; g.beginPath(); g.moveTo(-20, -32); g.lineTo(-20, 22); g.moveTo(20, -32); g.lineTo(20, 22); g.stroke(); g.fillStyle = 'rgba(255,255,255,0.7)'; g.beginPath(); g.ellipse(-12, -16, 3, 10, 0.2, 0, TAU); g.fill(); }
+    } else if (e.type === 'kite') {
+      if (flying) {
+        g.strokeStyle = '#8a6a4a'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -20); g.quadraticCurveTo(6, -40, 0, -58); g.stroke();
+        g.fillStyle = rg(-6, -82, 30, '#fff6d0', '#ff9a3a'); g.strokeStyle = '#a8401a'; g.lineWidth = 3; rr(-20, -104, 40, 46, 12); g.fill(); g.stroke();
+        g.strokeStyle = 'rgba(168,64,26,0.5)'; g.lineWidth = 2; g.beginPath(); g.moveTo(-8, -102); g.lineTo(-8, -60); g.moveTo(8, -102); g.lineTo(8, -60); g.stroke();
+        g.fillStyle = `rgba(255,230,120,${0.5 + Math.sin(t * 5) * 0.2})`; g.beginPath(); g.arc(0, -72, 7, 0, TAU); g.fill();
+      }
+      drawFlame(24, 52, ph, damp, flash);
+      eyes(-3, 8, 7, 5.5, blinkOf(e.seed), look); cheeks(-3, 17, 12, 3.5, 'rgba(255,80,60,0.55)'); smile(-3, 19, 6, 0.3);
+    } else if (e.type === 'popcorn') {
+      const kern = (x, y, r) => { g.fillStyle = flash ? '#fff' : rg(x, y, r, '#fffdf0', '#f2e0a0'); g.strokeStyle = '#a8801a'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.stroke(); };
+      [[-16, 6, 15], [16, 6, 15], [0, -12, 18], [-12, -24, 11], [12, -22, 11], [0, 18, 15]].forEach(([x, y, r]) => kern(x, y, r));
+      g.fillStyle = '#ffb030'; g.beginPath(); g.arc(-18, 14, 4, 0, TAU); g.arc(18, -6, 3, 0, TAU); g.fill();
+      g.save(); g.translate(0, -40); g.scale(0.3, 0.3); drawFlame(30, 60, ph, damp, flash); g.restore();
+      eyes(-3, 0, 8, 6, blinkOf(e.seed), look); smile(-3, 10, 6, 0.4);
+    } else if (e.type === 'bonfire') {
+      g.strokeStyle = '#3a1e06'; g.lineWidth = 3;
+      for (const r of [-0.4, 0.4, 0]) { g.save(); g.translate(0, 24); g.rotate(r); g.fillStyle = lgV(-7, 7, ['#c88a4a', '#7a4a1a']); rr(-32, -7, 64, 14, 7); g.fill(); g.stroke(); g.restore(); }
+      drawFlame(36, 76, ph, damp, flash);
+      g.fillStyle = '#ff7ab8'; g.strokeStyle = '#8a1a4a'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(-12, -40, 10, 6, -0.4, 0, TAU); g.ellipse(12, -40, 10, 6, 0.4, 0, TAU); g.fill(); g.stroke(); g.beginPath(); g.arc(0, -40, 4.5, 0, TAU); g.fill(); g.stroke();
+      eyes(-4, -4, 10, 7, blinkOf(e.seed), look); cheeks(-4, 8, 17, 5, 'rgba(255,80,60,0.55)'); smile(-4, 11, 8, e.eating ? 0.9 : 0.3);
+    } else if (e.type === 'kettle') {
+      g.fillStyle = flash ? '#fff' : rg(-6, 0, 40, '#e8eef8', '#8a98b0'); g.strokeStyle = '#2a3448'; g.lineWidth = 3.5;
+      g.beginPath(); g.ellipse(0, 8, 30, 26, 0, 0, TAU); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(-28, 2); g.quadraticCurveTo(-46, -4, -44, -20); g.lineWidth = 6; g.stroke(); g.lineWidth = 3.5;
+      g.beginPath(); g.arc(0, -16, 12, Math.PI, TAU); g.stroke(); g.fillStyle = '#c81e1e'; g.beginPath(); g.arc(0, -20, 4, 0, TAU); g.fill();
+      g.fillStyle = 'rgba(240,244,250,0.8)'; for (let i = 0; i < 3; i++) { const k = (t * 0.8 + i / 3) % 1; g.beginPath(); g.arc(-44 - k * 10, -24 - k * 30, 4 + k * 6, 0, TAU); g.fill(); }
+      g.save(); g.translate(0, 34); g.scale(0.5, 0.25); drawFlame(40, 40, ph, damp, flash); g.restore();
+      eyes(-2, 4, 9, 6.5, blinkOf(e.seed), look); cheeks(-2, 15, 15, 4); smile(-2, 18, 7, e.eating ? 0.9 : 0.2);
+    } else if (e.type === 'wisp') {
+      const blobs = [[-14, 8, 16], [14, 8, 16], [0, -8, 20], [0, 18, 14]];
+      blobs.forEach(([x, y, r], i) => { g.fillStyle = flash ? '#fff' : rg(x, y, r, '#f0f0ff', '#8a8ab8'); g.beginPath(); g.arc(x + Math.sin(t * 2 + i) * 3, y, r, 0, TAU); g.fill(); });
+      g.strokeStyle = 'rgba(120,120,180,0.5)'; g.lineWidth = 3; g.beginPath(); g.moveTo(-10, 30); g.quadraticCurveTo(0, 44 + Math.sin(t * 4) * 4, 10, 30); g.stroke();
+      eyes(-3, 0, 8, 6, blinkOf(e.seed), look); smile(-3, 10, 6, 0.3);
+    } else if (e.type === 'lava') {
+      g.fillStyle = flash ? '#fff' : rg(0, 4, 40, '#ffb04a', '#c8320a'); g.strokeStyle = '#5a1004'; g.lineWidth = 3.5;
+      g.beginPath(); g.moveTo(-34, 30); g.quadraticCurveTo(-38, -26, 0, -28); g.quadraticCurveTo(38, -26, 34, 30); g.quadraticCurveTo(18, 38, 0, 32); g.quadraticCurveTo(-18, 38, -34, 30); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(80,20,10,0.45)'; [[-14, -10, 5], [16, 4, 6], [-4, 18, 4]].forEach(([x, y, r]) => { g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); });
+      g.fillStyle = 'rgba(255,240,180,0.6)'; g.beginPath(); g.ellipse(-16, -16, 5, 9, 0.5, 0, TAU); g.fill();
+      eyes(-4, -2, 10, 7, blinkOf(e.seed), look); cheeks(-4, 10, 17, 5, 'rgba(255,200,80,0.6)'); smile(-4, 14, 8, e.eating ? 0.9 : 0.2);
     } else if (e.type === 'magmo') {
       g.save(); g.translate(0, -30); g.scale(0.9, 0.7); drawFlame(36, 64, ph, damp, flash); g.restore();
-      g.fillStyle = flash ? '#fff' : rg(0, 6, 42, '#8a3a2a', '#2a0e0a'); g.strokeStyle = '#120402'; g.lineWidth = 3.5;
+      const BL = [['#8a3a2a', '#2a0e0a'], ['#5a7a3a', '#1a2a0a'], ['#c8843a', '#4a2a0a'], ['#8aa8c8', '#2a3a5a'], ['#a84ac8', '#2a0a4a'], ['#c83a1a', '#3a0602']][e.boss || 0];
+      g.fillStyle = flash ? '#fff' : rg(0, 6, 42, BL[0], BL[1]); g.strokeStyle = '#120402'; g.lineWidth = 3.5;
       g.beginPath(); g.moveTo(-38, 30); g.quadraticCurveTo(-46, -20, -10, -26); g.quadraticCurveTo(30, -34, 40, 0); g.quadraticCurveTo(46, 30, 30, 34); g.quadraticCurveTo(0, 40, -38, 30); g.closePath(); g.fill(); g.stroke();
       const glowA = 0.7 + Math.sin(t * 4) * 0.25;
       g.strokeStyle = `rgba(255,${150 + Math.sin(t * 6) * 50 | 0},30,${glowA})`; g.lineWidth = 3.5; g.lineCap = 'round';
       g.beginPath(); g.moveTo(-30, -8); g.lineTo(-18, 0); g.lineTo(-24, 16); g.moveTo(20, -16); g.lineTo(28, -2); g.lineTo(38, 4); g.moveTo(0, 30); g.lineTo(8, 20); g.lineTo(20, 24); g.stroke();
       g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.ellipse(-18, -14, 8, 5, -0.4, 0, TAU); g.fill();
       eyes(-4, 0, 12, 8, blinkOf(e.seed), look, 1); cheeks(-4, 13, 19, 5, 'rgba(255,120,60,0.6)'); smile(-4, 17, 10, e.eating || e.throwT < 0.6 ? 0.9 : 0.3);
+      if (e.boss > 0) magmoHat(e.boss);
     }
     if (damp) { g.fillStyle = 'rgba(80,170,240,0.9)'; for (let i = 0; i < 3; i++) { const yy = ((t * 40 + i * 20) % 50) - 20; g.beginPath(); g.ellipse(-24 + i * 24, yy, 2.5, 4, 0, 0, TAU); g.fill(); } }
     g.restore();
@@ -836,7 +923,11 @@
     const d = FOES[type];
     const lvMul = type === 'magmo' ? 1 + (levelMul(level) - 1) * 0.6 : levelMul(level);
     const e = { type, row, x, hp: d.hp * lvMul * (small ? 0.45 : 1), maxHp: d.hp * lvMul * (small ? 0.45 : 1), armor: (d.armor || 0) * lvMul, eating: null, slowT: 0, flash: 0, seed: Math.random(), jumped: false, jump: 0, small, spawnT: 0, ignT: 2.2, throwT: 7 };
-    if (type === 'magmo') Sound.boss();
+    if (type === 'magmo') { Sound.boss(); e.boss = G.world; e.skillT = 5; e.summonT = 6; }
+    if (d.shield) e.shield = e.shieldMax = d.shield * lvMul;
+    if (d.balloon) { e.fly = true; e.balloon = d.balloon * lvMul; }
+    if (type === 'bonfire') { e.babyT = 5; e.babies = 0; }
+    e.lastHit = 0;
     foes.push(e);
     return e;
   }
@@ -870,7 +961,20 @@
     if (byPlayer) { floatTxt(f.row, f.col + 0.5, 'Psssh!', '#d8f2ff'); if (G.fireHelp === 1) { G.fireHelp = 2; meta.seenFire = true; meta.save(); } }
   }
 
+  function popKite(e) {
+    e.fly = false; e.jump = 0.5; Sound.splash(); floatTxt(e.row, e.x, 'Pop!', '#fff0d0');
+    for (let i = 0; i < 10; i++) part(e.row, e.x, { col: i % 2 ? '#ffb030' : '#fff6d0', sp: 3, size: 0.07, up: 3 });
+  }
+  function hittable(e, kind) {
+    if (e.ghostT > 0) return false;
+    if (e.type === 'wisp' && e.x > 6.5) return false;
+    if (e.fly) return kind === 'blast' || kind === 'drone' || kind === 'pierce' || kind === 'bigballoon' || kind === 'burst';
+    return true;
+  }
   function damage(e, amt, kind) {
+    e.lastHit = G.time;
+    if (e.shield > 0 && !kind) { const a = Math.min(e.shield, amt * (1 + meta.upg.dmg * 0.15)); e.shield -= a; amt -= a / (1 + meta.upg.dmg * 0.15); e.flash = 0.06; Sound.drip(); if (e.shield <= 0) { for (let i = 0; i < 8; i++) part(e.row, e.x - 0.2, { col: '#e8f6ff', sp: 3, size: 0.07 }); Sound.splash(); floatTxt(e.row, e.x, 'Glass off!', '#e8f6ff'); } if (amt <= 0) return; }
+    if (e.fly) { e.balloon -= amt * (1 + meta.upg.dmg * 0.15); e.flash = 0.06; if (e.balloon <= 0) popKite(e); return; }
     amt *= 1 + meta.upg.dmg * 0.15;
     if (e.armor > 0) { const a = Math.min(e.armor, amt); e.armor -= a; amt -= a; if (e.armor <= 0) { for (let i = 0; i < 8; i++) part(e.row, e.x, { col: '#a86a2a', sp: 3, size: 0.07 }); Sound.splash(); } }
     e.hp -= amt; e.flash = 0.08;
@@ -885,7 +989,7 @@
     for (let i = 0; i < 4; i++) part(e.row, e.x, { col: '#ffe14a', sp: 2.5, size: 0.09, star: true, up: 2.5 });
     Sound.hiss();
     if (e.type === 'ember' && !e.small) { addFoe('flicker', e.row, e.x + 0.15, true); const z = addFoe('flicker', e.row, e.x + 0.55, true); z.spawnT = 0.3; }
-    if (e.type === 'magmo') { shake = 0.6; Platform.happytime(); for (let i = 0; i < 4; i++) spawnDrop(e.row, e.x, 25); showBanner('Big Magmo cooled down!'); for (let i = 0; i < 30; i++) part(e.row, e.x, { col: ['#ffe14a', '#8ad0ff', '#ffffff', '#ff8a6a'][i % 4], sp: 5, size: 0.1, star: i % 2 === 0, up: 3 }); }
+    if (e.type === 'magmo') { shake = 0.6; Platform.happytime(); for (let i = 0; i < 4; i++) spawnDrop(e.row, e.x, 25); showBanner(BOSS_NAMES[e.boss || 0] + ' cooled down!'); for (let i = 0; i < 30; i++) part(e.row, e.x, { col: ['#ffe14a', '#8ad0ff', '#ffffff', '#ff8a6a'][i % 4], sp: 5, size: 0.1, star: i % 2 === 0, up: 3 }); }
     else if (FOES[e.type].ignite && !e.small && Math.random() < 0.15) ignite(e.row, clamp(Math.floor(e.x), 0, 8), 0.15);
     else if (Math.random() < 0.12) spawnDrop(e.row, e.x, 15);
   }
@@ -897,7 +1001,11 @@
     while (G.spawnIdx < G.schedule.length && G.schedule[G.spawnIdx].t <= G.time) {
       const s = G.schedule[G.spawnIdx++];
       if (s.flag) { showBanner(s.flag); Sound.wave(); }
-      else addFoe(s.type, s.row);
+      else {
+        const e = addFoe(s.type, s.row); if (s.boss != null) e.boss = s.boss;
+        const key = s.type === 'magmo' ? 'boss' + (e.boss || 0) : s.type;
+        if (!meta.seen[key] && (FOE_TIPS[s.type] || (s.type === 'magmo' && e.boss > 0))) { G.intro = { type: s.type, boss: e.boss || 0, key }; paused = true; }
+      }
     }
     G.skyT -= dt;
     if (G.skyT <= 0) { G.skyT = rnd(7, 10) * WORLDS[G.world].rain; spawnDrop(Math.floor(rnd(0, 5)), rnd(1, 8.5), 25, true); }
@@ -908,6 +1016,7 @@
       p.kick = Math.max(0, p.kick - dt * 4); p.hurtT -= dt; p.pop = Math.max(0, p.pop - dt);
       if (p.hp <= 0) { crew.splice(i, 1); steam(p.row, p.x, 6); for (let k = 0; k < 8; k++) part(p.row, p.x, { col: '#8a8a9a', sp: 2.5, size: 0.07 }); Sound.whoosh(); continue; }
       const d = CREW[p.type];
+      if (p.frozenT > 0) { p.frozenT -= dt; if (p.type !== 'foam' && p.type !== 'truck') continue; }
       if (p.type === 'hydrant') { p.timer -= dt; if (p.timer <= 0) { p.timer = 10 / (1 + plv('hydrant') * 0.06); spawnDrop(p.row, p.x, 25); Sound.tone(880, 0.1, 'sine', 0.12, 1320); } continue; }
       if (p.type === 'tower') { p.timer -= dt; if (p.timer <= 0) { p.timer = 11 / (1 + plv('tower') * 0.06); spawnDrop(p.row, p.x, 50); Sound.tone(660, 0.12, 'sine', 0.14, 1320); } continue; }
       if (p.type === 'foam') { p.fuse -= dt; if (p.fuse <= 0) { foamBurst(p); crew.splice(i, 1); } continue; }
@@ -915,7 +1024,7 @@
       if (p.type === 'sandbag' || p.type === 'door' || p.type === 'whistle' || p.type === 'blanket' || TRAPS[p.type]) continue;
       if (p.type === 'puddle') {
         if (p.arm > 0) { p.arm -= dt; if (p.arm <= 0) { p.pop = 0.4; Sound.tone(520, 0.12, 'sine', 0.15, 880); } continue; }
-        if (foes.some(e => !e.dead && e.row === p.row && Math.abs(e.x - p.x) < 0.7 && e.jump <= 0)) {
+        if (foes.some(e => !e.dead && !e.fly && e.row === p.row && Math.abs(e.x - p.x) < 0.7 && e.jump <= 0)) {
           Sound.splash(); Sound.foam(); shake = 0.25;
           for (const e of foes) if (!e.dead && e.row === p.row && Math.abs(e.x - p.x) <= 0.9) damage(e, (e.type === 'magmo' ? 900 : 700) * pMul('puddle') * (e.type === 'magmo' ? 1 : levelMul(level)), 'quiet');
           const f = fireAt(p.row, p.col); if (f) douse(f);
@@ -938,7 +1047,7 @@
       if (p.type === 'fan') {
         p.timer -= dt; p.puff = Math.max(0, (p.puff || 0) - dt); p.spin += dt * (p.puff > 0 ? 25 : 4);
         if (p.timer <= 0) {
-          const near = foes.filter(e => !e.dead && e.row === p.row && e.x - p.x > -0.15 && e.x - p.x < 1.6 && e.type !== 'magmo' && e.jump <= 0);
+          const near = foes.filter(e => !e.dead && e.row === p.row && e.x - p.x > -0.15 && e.x - p.x < 1.6 && e.type !== 'magmo' && e.jump <= 0 && !e.fly);
           if (near.length) {
             p.timer = 3.5; p.puff = 0.8; p.kick = 1; Sound.whoosh();
             for (const e of near) { e.x = Math.min(9.3, e.x + 1.2); e.eating = null; e.slowT = Math.max(e.slowT, 0.6); damage(e, 10 * pMul('fan'), 'quiet'); }
@@ -953,7 +1062,8 @@
       }
       p.timer -= dt;
       if (p.timer <= 0) {
-        const target = foes.find(e => !e.dead && (p.type === 'triple' ? Math.abs(e.row - p.row) <= 1 : e.row === p.row) && e.x > p.x - 0.1 && e.x < 9.4);
+        const sk = p.type === 'cannon' ? 'blast' : p.type === 'drone' ? 'drone' : p.type === 'washer' ? 'pierce' : p.type === 'bomber' ? 'bigballoon' : p.type === 'pup' ? 'balloon' : p.type === 'sprinkler' ? 'mist' : 'jet';
+        const target = foes.find(e => !e.dead && (p.type === 'triple' ? Math.abs(e.row - p.row) <= 1 : e.row === p.row) && e.x > p.x - 0.1 && e.x < 9.4 && hittable(e, sk));
         if (target) {
           p.timer = d.rate; p.kick = 1;
           if (p.type === 'pup' || p.type === 'bomber') {
@@ -983,7 +1093,7 @@
       if (s.kind === 'balloon') {
         s.t += dt; const k = s.t / s.dur; s.x = lerp(s.x0, s.x1, k);
         if (k >= 1) {
-          for (const e of foes) if (!e.dead) {
+          for (const e of foes) if (!e.dead && hittable(e, s.big ? 'bigballoon' : 'balloon')) {
             if (e.row === s.row && Math.abs(e.x - s.x1) < (s.big ? 1.0 : 0.75)) damage(e, s.dmg, 'quiet');
             else if (s.big && Math.abs(e.row - s.row) === 1 && Math.abs(e.x - s.x1) < 0.8) damage(e, s.dmg * 0.5, 'quiet');
           }
@@ -1001,14 +1111,14 @@
       // water shots also put out fires they pass over
       const fc = Math.floor(s.x), f = fireAt(s.row, fc); if (f && s.fc !== fc) { s.fc = fc; f.int -= s.kind === 'blast' ? 1 : 0.2; if (f.int <= 0) douse(f); }
       if (s.kind === 'pierce') {
-        for (const e of foes) if (!e.dead && e.row === s.row && Math.abs(e.x - s.x) < 0.3 && !s.hit.has(e) && e.jump <= 0) { s.hit.add(e); damage(e, s.dmg); part(s.row, s.x, { col: '#e6f6ff', sp: 1.5, size: 0.04, life: 0.3 }); }
+        for (const e of foes) if (!e.dead && e.row === s.row && Math.abs(e.x - s.x) < 0.3 && !s.hit.has(e) && (e.jump <= 0 || e.fly) && hittable(e, 'pierce')) { s.hit.add(e); damage(e, s.dmg); part(s.row, s.x, { col: '#e6f6ff', sp: 1.5, size: 0.04, life: 0.3 }); }
         continue;
       }
       if (s.kind === 'blast') {
-        for (const e of foes) if (!e.dead && e.row === s.row && Math.abs(e.x - s.x) < 0.35 && !s.hit.has(e) && e.jump <= 0) { s.hit.add(e); damage(e, s.dmg); for (let j = 0; j < 6; j++) part(s.row, s.x, { col: '#bfe8ff', sp: 2.5, size: 0.06, life: 0.4 }); }
+        for (const e of foes) if (!e.dead && e.row === s.row && Math.abs(e.x - s.x) < 0.35 && !s.hit.has(e) && (e.jump <= 0 || e.fly) && hittable(e, 'blast')) { s.hit.add(e); damage(e, s.dmg); for (let j = 0; j < 6; j++) part(s.row, s.x, { col: '#bfe8ff', sp: 2.5, size: 0.06, life: 0.4 }); }
         continue;
       }
-      const e = foes.find(e => !e.dead && e.row === s.row && Math.abs(e.x - s.x) < 0.28 && (e.jump <= 0 || s.air));
+      const e = foes.find(e => !e.dead && e.row === s.row && Math.abs(e.x - s.x) < 0.28 && (e.jump <= 0 || s.air || e.fly) && hittable(e, s.kind));
       if (e) {
         damage(e, s.dmg);
         if (s.kind === 'mint' || s.kind === 'mist') e.slowT = 3.2;
@@ -1024,10 +1134,15 @@
       const sp = d.spd * (e.slowT > 0 ? 0.5 : 1) * (e.small ? 1.6 : 1);
       if (e.jump > 0) { e.jump -= dt; e.x -= dt * 1.3; continue; }
       if (e.vr == null) e.vr = e.row; e.vr += (e.row - e.vr) * Math.min(1, dt * 6);
+      if (e.ghostT > 0) e.ghostT -= dt;
+      if (e.type === 'lava' && G.time - e.lastHit > 2 && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.02 * dt);
+      if (e.type === 'bonfire' && (e.babies || 0) < 3) { e.babyT -= dt; if (e.babyT <= 0) { e.babyT = 8; e.babies++; const b = addFoe('flicker', e.row, Math.min(9.4, e.x + 0.45), true); b.spawnT = 0.4; steam(e.row, e.x + 0.3, 3); } }
+      if (e.type === 'magmo') bossSkill(e, dt);
+      if (e.fly) { e.x -= sp * dt; if (e.x < 5.5) popKite(e); continue; }
       const mat = crew.find(p => TRAPS[p.type] && p.row === e.row && Math.abs(p.x - e.x) < 0.55);
       if (mat) { e.matT = (e.matT || 0) - dt; if (e.matT <= 0) { e.matT = 0.5; damage(e, 30 * pMul('mat'), 'quiet'); e.slowT = Math.max(e.slowT, 0.6); part(e.row, e.x, { col: '#8ad0ff', sp: 1.5, size: 0.04, life: 0.3 }); } }
       const food = crew.find(p => !TRAPS[p.type] && p.row === e.row && e.x - p.x < 0.62 && e.x - p.x > -0.1);
-      if (food && e.type === 'puff' && !e.jumped && food.type !== 'door') { e.jumped = true; e.jump = 0.8; Sound.whoosh(); continue; }
+      if (food && food.type !== 'door' && ((e.type === 'puff' && !e.jumped) || (e.type === 'popcorn' && (e.jumpsN || 0) < 2))) { e.jumped = true; e.jumpsN = (e.jumpsN || 0) + 1; e.jump = 0.8; Sound.whoosh(); continue; }
       if (food && food.type === 'whistle' && e.type !== 'magmo') {
         e.wh = (e.wh || 0) + dt;
         if (e.wh > 0.7) {
@@ -1042,10 +1157,11 @@
         e.eating = food; let bite = d.burn * dt * (e.slowT > 0 ? 0.5 : 1);
         if (food.shell > 0) { const a = Math.min(food.shell, bite); food.shell -= a; bite -= a; if (food.shell <= 0) { for (let j = 0; j < 10; j++) part(food.row, food.x, { col: '#ffb04a', sp: 2.5, size: 0.07 }); Sound.splash(); } }
         food.hp -= bite; food.hurtT = 0.1; Sound.crackle();
+        if (e.type === 'kettle' && !(food.frozenT > 0) && Math.random() < dt * 0.8) { food.frozenT = 2.5; Sound.hiss(); steam(food.row, food.x, 6); }
         if (Math.random() < dt * 5) part(food.row, food.x, { col: Math.random() < 0.5 ? '#ffb030' : '#ff6a2a', sp: 1.5, size: 0.04, life: 0.4, up: 2 });
         if (d.ignite) { e.ignT -= dt; if (e.ignT <= 0) { e.ignT = 3; ignite(food.row, food.col, 0.25); } }
       } else {
-        e.eating = null; e.x -= sp * dt;
+        e.eating = null; e.x -= sp * dt * (e.rollT > 0 ? 5 : 1);
       }
       if (e.type === 'magmo') {
         e.throwT -= dt;
@@ -1110,16 +1226,33 @@
     }
   }
 
+  function bossSkill(e, dt) {
+    const b = e.boss || 0;
+    if (e.rollT > 0) e.rollT -= dt;
+    if (b === 0) return;
+    e.summonT -= dt;
+    if (e.summonT <= 0) { e.summonT = 10; const r = clamp(e.row + (Math.random() < 0.5 ? -1 : 1), 0, 4); const k = level >= (FOE_UNLOCK[BOSS_SUMMON[b]] || 1) ? BOSS_SUMMON[b] : 'flicker'; addFoe(k, r, Math.min(9.3, e.x + 0.2)); steam(r, e.x, 4); }
+    e.skillT -= dt; if (e.skillT > 0) return;
+    e.skillT = b === 5 ? 8 : 9;
+    const near = crew.filter(p => !TRAPS[p.type] && Math.abs(p.row - e.row) <= 2);
+    if (b === 1) {
+      for (let i = 0; i < 2 && near.length; i++) { const p = near.splice(Math.floor(Math.random() * near.length), 1)[0]; p.frozenT = 2.5; floatTxt(p.row, p.x, 'zZz', '#e8e0ff'); steam(p.row, p.x, 5); }
+      Sound.tone(500, 0.3, 'sine', 0.12, 250);
+    } else if (b === 2) { e.rollT = 1.2; floatTxt(e.row, e.x, 'Roll!', '#ffe0a0'); Sound.whoosh(); }
+    else if (b === 3) { if (near.length) { const c = near[Math.floor(Math.random() * near.length)]; for (const p of crew) if (Math.abs(p.row - c.row) <= 1 && Math.abs(p.col - c.col) <= 1 && !TRAPS[p.type]) { p.frozenT = 3; steam(p.row, p.x, 3); } Sound.hiss(); } }
+    else if (b === 4) { e.ghostT = 3; Sound.tone(900, 0.4, 'sine', 0.08, 400); }
+    else if (b === 5) { for (const o of foes) if (!o.dead && o !== e && Math.abs(o.row - e.row) <= 2 && Math.abs(o.x - e.x) < 3) { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.25); part(o.row, o.x, { col: '#ffb060', sp: 1, size: 0.07, star: true, grav: -1 }); } floatTxt(e.row, e.x, 'Warm!', '#ffd0a0'); Sound.tone(300, 0.3, 'triangle', 0.1, 600); }
+  }
   function truckRun(p) {
     Sound.cannon(); Sound.foam(); shake = 0.35;
-    for (const e of foes) if (!e.dead && e.row === p.row) damage(e, (e.type === 'magmo' ? 900 : 1300) * pMul('truck'), 'quiet');
+    for (const e of foes) if (!e.dead && e.row === p.row) { if (e.fly) popKite(e); damage(e, (e.type === 'magmo' ? 900 : 1300) * pMul('truck'), 'quiet'); }
     for (const f of fires.slice()) if (f.row === p.row) douse(f);
     for (let i = 0; i < 46; i++) part(p.row + rnd(-0.25, 0.25), rnd(0.2, 9.2), { col: ['#2f8fe0', '#bfe8ff', '#ffffff', '#6ac0ff'][i % 4], sp: 2.2, size: rnd(0.07, 0.14), up: 1.5, grav: 1, life: 0.9 });
     floatTxt(p.row, p.x + 1.5, 'WHOOSH!', '#d8f2ff');
   }
   function foamBurst(p) {
     Sound.foam(); shake = 0.45;
-    for (const e of foes) if (!e.dead && Math.abs(e.row - p.row) <= 1 && Math.abs(e.x - p.x) <= 1.5) damage(e, 1200 * pMul('foam'), 'quiet');
+    for (const e of foes) if (!e.dead && Math.abs(e.row - p.row) <= 1 && Math.abs(e.x - p.x) <= 1.5) { if (e.fly) popKite(e); damage(e, 1200 * pMul('foam'), 'quiet'); }
     for (const f of fires.slice()) if (Math.abs(f.row - p.row) <= 1 && Math.abs(f.col - p.col) <= 1) douse(f);
     for (let i = 0; i < 46; i++) part(p.row + rnd(-1, 1), p.x + rnd(-1.2, 1.2), { col: ['#ffffff', '#e6f6ff', '#bfe8ff', '#ffffff'][i % 4], sp: 3, size: rnd(0.07, 0.16), up: 1.5, grav: 1, life: rnd(0.8, 1.3), star: i % 9 === 0 });
     floatTxt(p.row, p.x, 'FOAM!', '#ffffff');
@@ -1321,6 +1454,7 @@
     for (const f of floats) { const [x, y] = scr(f.row, f.x); g.globalAlpha = clamp(f.life * 2, 0, 1); txt(f.s, x, y - cl * 0.5 - (1.1 - f.life) * cl * 0.6, cl * 0.24, f.col); }
     g.globalAlpha = 1;
     g.restore();
+    if (COVER) { const fs = Math.min(W / 7, H / 6.5); g.fillStyle = 'rgba(20,30,60,0.15)'; g.fillRect(0, 0, W, H); const yy = lay.portrait ? H * 0.1 : H * 0.12; g.font = `900 ${fs}px "Trebuchet MS", system-ui, sans-serif`; const w1 = g.measureText('HOSE').width, w2 = g.measureText('WICK').width, x0 = W / 2 - (w1 + w2 + fs * 0.1) / 2; txt('HOSE', x0 + w1 / 2, yy, fs, '#ff6a4a', 'center', 'rgba(90,10,0,0.95)'); txt('WICK', x0 + w1 + fs * 0.1 + w2 / 2, yy, fs, '#6ac8ff', 'center', 'rgba(10,40,90,0.95)'); return; }
     renderHud();
   }
   function star(r) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r2 = i % 2 ? r * 0.45 : r; g.lineTo(Math.cos(a) * r2, Math.sin(a) * r2); } g.closePath(); g.fill(); }
@@ -1424,6 +1558,21 @@
       if (target) { const bob = Math.sin(t * 6) * 6; g.fillStyle = '#fff'; g.strokeStyle = '#6a0e0e'; g.lineWidth = 2; const ax = target.x + target.w / 2, ay = L.portrait ? target.y - 8 + bob : target.y + target.h + 8 + bob; g.beginPath(); if (!L.portrait) { g.moveTo(ax, ay); g.lineTo(ax - 10, ay + 14); g.lineTo(ax + 10, ay + 14); } else { g.moveTo(ax, ay); g.lineTo(ax - 10, ay - 14); g.lineTo(ax + 10, ay - 14); } g.closePath(); g.fill(); g.stroke(); }
     }
     if (toast) { g.globalAlpha = clamp(toast.t, 0, 1); txt(toast.txt, W / 2, L.top + 30, 18, '#fff'); g.globalAlpha = 1; }
+    if (G.intro) renderIntro();
+  }
+  function renderIntro() {
+    const it = G.intro; overlay(0.45);
+    const pw = Math.min(W * 0.9, 440), ph = Math.min(H * 0.62, 360), px = (W - pw) / 2, py = (H - ph) / 2;
+    g.fillStyle = 'rgba(255,250,240,0.97)'; rr(px, py, pw, ph, 24); g.fill(); g.strokeStyle = '#6a0e0e'; g.lineWidth = 4; g.stroke();
+    const boss = it.type === 'magmo', fl = it.type === 'kite';
+    txt(boss ? 'A BOSS!' : 'New fire critter!', W / 2, py + ph * 0.1, Math.min(28, pw * 0.07), boss ? '#e0401e' : '#2f8ae0', 'center', 'rgba(255,255,255,0.9)');
+    withCell(W / 2, py + ph * (fl ? 0.47 : 0.38), Math.min(ph * (boss || fl ? 0.24 : 0.32), fl ? 90 : 120), () => drawFoe({ type: it.type, seed: 1, eating: null, slowT: 0, flash: 0, jump: 0, armor: 100, hp: 1, maxHp: 1, shield: 1, shieldMax: 1, boss: it.boss, x: 1, icon: true, throwT: 5 }));
+    txt(boss ? BOSS_NAMES[it.boss] : FOE_NAMES[it.type], W / 2, py + ph * 0.64, Math.min(24, pw * 0.06), '#4a1a08', 'center', null);
+    const tip = boss ? BOSS_TIPS[it.boss] : FOE_TIPS[it.type];
+    const fs = Math.min(16, pw * 0.04); g.font = `700 ${fs}px "Trebuchet MS", system-ui, sans-serif`;
+    const words = tip.split(' '); const lines = ['']; for (const w of words) { const tl = (lines[lines.length - 1] + ' ' + w).trim(); if (g.measureText(tl).width > pw - 40) lines.push(w); else lines[lines.length - 1] = tl; }
+    lines.forEach((l, i) => txt(l, W / 2, py + ph * 0.73 + i * fs * 1.3, fs, '#7a4a28', 'center', null, 700));
+    button('intro_ok', W / 2 - 80, py + ph - 64, 160, 50, 'Got it!', { color: ['#9fd8ff', '#3a8ad6'], stroke: '#123a6a', ts: 'rgba(10,30,70,0.9)', fs: 22 });
   }
   function drawCard(k, x, y, w, h) {
     const isSel = sel === k;
@@ -1558,7 +1707,7 @@
     y += 14;
     for (let r = 0; r < erows; r++) {
       const row = en.slice(r * perRow, (r + 1) * perRow);
-      row.forEach((k, i) => { const x = W / 2 + (i - (row.length - 1) / 2) * (es + 8); withCell(x, y + es * 0.55, es * 0.85, () => drawFoe({ type: k, seed: i, eating: null, slowT: 0, flash: 0, jump: 0, armor: 100, hp: 1, maxHp: 1, icon: true })); });
+      row.forEach((k, i) => { const x = W / 2 + (i - (row.length - 1) / 2) * (es + 8); withCell(x, y + es * 0.55, es * 0.85, () => drawFoe({ type: k, seed: i, eating: null, slowT: 0, flash: 0, jump: 0, armor: 100, hp: 1, maxHp: 1, icon: true, shield: 1, shieldMax: 1, boss: worldOf(L), throwT: 5 })); });
       y += es + 4;
     }
     y += 8;
@@ -1797,7 +1946,8 @@
     if (id === 'ad_try') { const k = nextLocked(squadL); if (k) Ads.rewarded('try_crew').then(ok => { if (ok) { squadTry = k; squadInfo = k; Sound.win(); showToast(CREW[k].name + ' joins for this level!'); } }); return; }
     if (id === 'buy_slot') { const n = meta.slotBuy || 0, c = SLOT_COST[n]; if (n < 2 && meta.coins >= c) { meta.coins -= c; meta.slotBuy = n + 1; meta.save(); Sound.win(); showToast('+1 team slot!'); } else Sound.deny(); return; }
     if (id.startsWith('up_')) { const u = id.slice(3), lv = meta.upg[u], c = upCost(lv); if (lv < MAXUP && meta.coins >= c) { meta.coins -= c; meta.upg[u]++; meta.save(); Sound.win(); } else Sound.deny(); return; }
-    if (id === 'pause') { setState('pause'); return; }
+    if (id === 'intro_ok') { if (G && G.intro) { meta.seen[G.intro.key] = 1; meta.save(); G.intro = null; paused = false; } return; }
+    if (id === 'pause') { if (G && G.intro) return; setState('pause'); return; }
     if (id === 'resume') { setState('play'); return; }
     if (id === 'restart') { newLevel(level, lastSquad && lastSquad.squad, lastSquad && lastSquad.tryK); return; }
     if (id === 'retry') { Ads.interstitial('between_levels').then(() => startLevel(level)); return; }
@@ -1855,6 +2005,6 @@
     setState, collectAll: () => drops.forEach(collectDrop), douseAll: () => fires.slice().forEach(f => douse(f, true)),
     step: (n) => { for (let i = 0; i < n && state === 'play' && G && !G.lost && !G.won; i++) step(0.05); },
     buy: (type, r, c) => { const d = CREW[type]; const ex = crewAt(r, c); if (G.water >= d.cost && (!ex || (type === 'blanket' && SHELLABLE(ex))) && G.cds[type] <= 0 && !fireAt(r, c)) { G.water -= d.cost; G.cds[type] = d.cd * (1 - meta.upg.cd * 0.1); if (ex) putShell(ex); else addCrew(type, r, c); return true; } return false; },
-    pMul, press2: null, get bookSel() { return bookSel; }, place: (type, r, c) => { if (!crewAt(r, c)) return addCrew(type, r, c); }, startLevel, recommend, slotsFor, LATE_UNLOCK, crewForLevel, get squad() { return { sel: squadSel, pool: squadPool, tryK: squadTry, L: squadL }; }
+    pMul, FOES, setBoss: (e, b) => { e.boss = b; }, get bookSel() { return bookSel; }, place: (type, r, c) => { if (!crewAt(r, c)) return addCrew(type, r, c); }, startLevel, recommend, slotsFor, LATE_UNLOCK, crewForLevel, get squad() { return { sel: squadSel, pool: squadPool, tryK: squadTry, L: squadL }; }
   };
 })();
