@@ -59,7 +59,7 @@
     if ((lay.portrait ? H - (lay.by + lay.bh) : lay.bx) > cl * 1.0) {
       const hs = cl * 1.25, dz = lay.portrait ? 1 : 0;
       m(G.box, brick, gx(hx), hs * 0.45 - th, gz(hy), hs * (dz ? 1.6 : 1), hs * 0.9, gz(hs) * (dz ? 0.8 : 1.4));
-      m(G.box, lam(0x5a5a6a), gx(hx), hs * 0.95 - th, gz(hy), hs * (dz ? 1.7 : 1.1), hs * 0.1, gz(hs) * (dz ? 0.9 : 1.5));
+      m(G.box, lam(0x9a4a3a), gx(hx), hs * 0.95 - th, gz(hy), hs * (dz ? 1.7 : 1.1), hs * 0.1, gz(hs) * (dz ? 0.9 : 1.5));
       for (const k of [-0.25, 0.25]) { const doorX = dz ? hx + k * hs * 1.2 : hx + hs * 0.51, doorY = dz ? hy - hs * 0.41 : hy + k * hs * 1.1; m(G.box, trim, gx(doorX), hs * 0.3 - th, gz(doorY), dz ? hs * 0.45 : 3, hs * 0.55, dz ? 3 : gz(hs * 0.45)); }
       m(G.cyl, lam(0xffd23a), gx(hx), hs * 1.1 - th, gz(hy), hs * 0.12, hs * 0.2, hs * 0.12); // bell tower light
     }
@@ -217,7 +217,7 @@
         P(body, G.box, 0x3a7ad6, 0, 0.03, 0, 0.78, 0.05, 0.72); for (let i = 0; i < 6; i++) P(body, G.sph, 0x9fd8ff, (i % 3 - 1) * 0.22, 0.07, (Math.floor(i / 3) - 0.5) * 0.3, 0.05, 0.03, 0.05, 0, 0, 0, false); break;
       case 'fan':
         P(body, G.cyl, 0x8a8a9a, 0, 0.2, 0, 0.04, 0.4); P(body, G.cyl, 0x8a8a9a, 0, 0.02, 0, 0.18, 0.04);
-        { const hd = new T.Group(); hd.position.set(0, 0.5, 0); hd.rotation.y = fx * Math.PI / 2; body.add(hd); P(hd, g2.ring, 0x5ab0f0, 0, 0, 0, 0.28, 0.28, 0.28); const bl = new T.Group(); hd.add(bl); a.parts.spin = bl; for (let i = 0; i < 4; i++) P(bl, G.box, 0xf4f4f8, 0, 0, 0, 0.08, 0.24, 0.02, 0, 0, i * Math.PI / 2).position.set(Math.cos(i * Math.PI / 2 + Math.PI / 2) * 0.12, Math.sin(i * Math.PI / 2 + Math.PI / 2) * 0.12, 0); P(hd, G.sph, 0x3a7ad6, 0, 0, 0.02, 0.06); }
+        { const hd = new T.Group(); hd.position.set(0, 0.5, 0); hd.rotation.y = fx * 0.5; body.add(hd); P(hd, g2.ring, 0x5ab0f0, 0, 0, 0, 0.28, 0.28, 0.28); const bl = new T.Group(); hd.add(bl); a.parts.spin = bl; for (let i = 0; i < 4; i++) P(bl, G.box, 0xf4f4f8, 0, 0, 0, 0.08, 0.24, 0.02, 0, 0, i * Math.PI / 2).position.set(Math.cos(i * Math.PI / 2 + Math.PI / 2) * 0.12, Math.sin(i * Math.PI / 2 + Math.PI / 2) * 0.12, 0); P(hd, G.sph, 0x3a7ad6, 0, 0, 0.02, 0.06); }
         F(0.22, 0.05, 0.035, 0.05); break;
       case 'drone':
         a.parts.hover = new T.Group(); body.add(a.parts.hover); { const d = a.parts.hover; P(d, G.sph, 0xf2f2f8, 0, 0.6, 0, 0.18, 0.1, 0.18); for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { P(d, G.cyl, 0x8a8a9a, x * 0.16, 0.64, z * 0.16, 0.012, 0.06); const r = P(d, G.box, 0x2a2a3a, x * 0.16, 0.67, z * 0.16, 0.16, 0.01, 0.03, 0, 0, 0, false); (a.parts.rot = a.parts.rot || []).push(r); } a.face = face(d, 0.6, 0.16, 0.035, 0.05, fx); }
