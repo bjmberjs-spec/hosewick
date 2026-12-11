@@ -1371,9 +1371,20 @@
     g.restore();
   }
 
+  let G3 = null, A3 = false;
+  function ensureG3() { if (G3 === null) { G3 = false; try { const c3 = document.getElementById('g3'); G3 = !!(c3 && window.Town3D && !/[?&]flat/.test(location.search) && window.Town3D.init(c3)); if (!G3 && c3) c3.style.display = 'none'; } catch (e) { G3 = false; } } return G3; }
+  function frame3d(pl, en, fi, world, tt) {
+    A3 = false;
+    try { A3 = !!window.Town3D.frame({ lay, WP: WORLDS[world] || WORLDS[0], rows: ROWS, cols: COLS, cellRect, world, w: W, h: H, dpr: DPR, plants: pl, enemies: en, fires: fi, scr, t: tt == null ? t : tt, cl: lay.cell, portrait: lay.portrait }); }
+    catch (e) { console.error(e); G3 = false; A3 = false; document.getElementById('g3').style.display = 'none'; }
+    if (A3) { const WP = WORLDS[world] || WORLDS[0]; if (WP.tint) { g.fillStyle = WP.tint; g.fillRect(0, 0, W, H); } }
+  }
   function renderGame() {
+    if (ensureG3()) { g.clearRect(0, 0, W, H); frame3d(crew, foes, fires, bgWorld); }
+    if (!A3) {
     if (!bgCache) buildBg();
     g.drawImage(bgCache, 0, 0, W, H);
+    }
     g.save();
     if (shake > 0) g.translate(rnd(-1, 1) * shake * 14, rnd(-1, 1) * shake * 14);
     const cl = lay.cell;
@@ -1387,11 +1398,11 @@
         if (ok && sel !== 'remove') { const [sx, sy] = scr(c.row, c.col + 0.5); g.globalAlpha = 0.5; withCell(sx, sy, cl, () => drawCrew(sel, null, true)); g.globalAlpha = 1; }
       }
     }
-    for (const f of fires) { const [x, y] = scr(f.row, f.col + 0.5); g.fillStyle = 'rgba(40,20,10,0.12)'; g.beginPath(); g.ellipse(x, y + cl * 0.22, cl * 0.45, cl * 0.17, 0, 0, TAU); g.fill(); }
+    if (!A3) for (const f of fires) { const [x, y] = scr(f.row, f.col + 0.5); g.fillStyle = 'rgba(40,20,10,0.12)'; g.beginPath(); g.ellipse(x, y + cl * 0.22, cl * 0.45, cl * 0.17, 0, 0, TAU); g.fill(); }
     const list = [];
-    for (const p of crew) { const [x, y] = scr(p.row, p.x); list.push({ y, f: () => withCell(x, y, cl * (1 + p.pop * 0.6 * Math.sin(p.pop * 20)), () => drawCrew(p.type, p)) }); }
-    for (const f of fires) { const [, y] = scr(f.row, f.col + 0.5); list.push({ y: y + 0.5, f: () => drawFirePatch(f) }); }
-    for (const e of foes) { const [x, y] = scr(e.vr == null ? e.row : e.vr, e.x); const k = e.spawnT > 0 ? 0.6 : 1; list.push({ y: y + 1, f: () => { withCell(x, y, cl * k, () => drawFoe(e)); if (e.type === 'magmo' || (e.hp < e.maxHp && e.maxHp > 300)) hpBar(x, y - cl * (e.type === 'magmo' ? 1.3 : 0.65), cl * (e.type === 'magmo' ? 1.2 : 0.6), e.hp / e.maxHp); } }); }
+    if (!A3) for (const p of crew) { const [x, y] = scr(p.row, p.x); list.push({ y, f: () => withCell(x, y, cl * (1 + p.pop * 0.6 * Math.sin(p.pop * 20)), () => drawCrew(p.type, p)) }); }
+    if (!A3) for (const f of fires) { const [, y] = scr(f.row, f.col + 0.5); list.push({ y: y + 0.5, f: () => drawFirePatch(f) }); }
+    for (const e of foes) { const [x, y] = scr(e.vr == null ? e.row : e.vr, e.x); const k = e.spawnT > 0 ? 0.6 : 1; list.push({ y: y + 1, f: () => { if (!A3) withCell(x, y, cl * k, () => drawFoe(e)); if (e.type === 'magmo' || (e.hp < e.maxHp && e.maxHp > 300)) hpBar(x, y - cl * (e.type === 'magmo' ? 1.3 : 0.65), cl * (e.type === 'magmo' ? 1.2 : 0.6), e.hp / e.maxHp); } }); }
     list.sort((a, b) => a.y - b.y);
     for (const it of list) it.f();
     // shots
@@ -1601,7 +1612,15 @@
 
   // ---------- Menus ----------
   function overlay(a = 0.5) { g.fillStyle = `rgba(20,30,60,${a})`; g.fillRect(0, 0, W, H); }
+  let demo3 = null;
   function renderMenuBg() {
+    if (ensureG3()) {
+      if (!demo3) { demo3 = { p: [], e: [] }; const types = ['rookie', 'sandbag', 'hydrant', 'sprinkler', 'pup']; const et = ['flicker', 'puff', 'campfire', 'ember', 'flicker'];
+        for (let r = 0; r < 5; r++) { demo3.p.push({ type: types[r], row: r, x: 0.5 + (r % 2), seed: r * 0.17, kick: 0, hurtT: 0, timer: 9, hp: 1, maxHp: 1, fuse: -1, pop: 0, spin: 0 }); demo3.e.push({ type: et[r], row: r, x: 7, seed: r, eating: null, slowT: 0, flash: 0, jump: 0, armor: 100, hp: 1, maxHp: 1, spawnT: 0 }); } }
+      demo3.e.forEach((e, r) => { e.x = 6 + ((menuT * 0.3 + r * 1.7) % 4); });
+      g.clearRect(0, 0, W, H); frame3d(demo3.p, demo3.e, [], 0, menuT);
+      if (A3) return;
+    }
     if (!bgCache) buildBg();
     g.drawImage(bgCache, 0, 0, W, H);
     const cl = lay.cell;
@@ -1640,6 +1659,7 @@
     by += bh * 0.8 + bh * 0.3;
     if (!daily.claimed) button('daily', bx, by, bw, bh * 0.75, '🎁  Daily gift +' + dailyAmount(), { color: ['#ffd0f0', '#e060b0'], stroke: '#6a1050', ts: 'rgba(90,10,60,0.9)', fs: bh * 0.28 });
     else if (!daily.doubled) adButton('ad_daily', 'daily_x2', bx, by, bw, bh * 0.75, '▶  Daily gift x2  +' + dailyAmount());
+    if (G3 && window.Town3D) { const gl = { auto: 'AUTO', low: 'LOW', med: 'MID', high: 'HIGH' }[window.Town3D.gfx] || 'AUTO'; button('gfx', W - 16 - 44 - 10 - 118, 18, 118, 40, 'Graphics: ' + gl, { color: ['#c8e8ff', '#5a8ad0'], stroke: '#1a3a6a', ts: 'rgba(10,30,70,0.9)', fs: 15 }); }
     const r = 22; iconBtn('mute', W - 16 - r, 16 + r, r, drawMuteIcon);
     coinsLabel(16, 16);
   }
@@ -1882,6 +1902,7 @@
     button('resume', bx, H * 0.42, bw, 60, 'RESUME');
     button('restart', bx, H * 0.42 + 74, bw, 54, 'RESTART', { color: ['#ffe36a', '#f2a81a'], stroke: '#7a4a06', ts: 'rgba(100,50,0,0.9)' });
     button('menu', bx, H * 0.42 + 140, bw, 54, 'MENU', { color: ['#9fd8ff', '#3a8ad6'], stroke: '#123a6a', ts: 'rgba(10,30,70,0.9)' });
+    if (G3 && window.Town3D) { const gl = { auto: 'AUTO', low: 'LOW', med: 'MID', high: 'HIGH' }[window.Town3D.gfx] || 'AUTO'; button('gfx', W - 16 - 44 - 10 - 118, 18, 118, 40, 'Graphics: ' + gl, { color: ['#c8e8ff', '#5a8ad0'], stroke: '#1a3a6a', ts: 'rgba(10,30,70,0.9)', fs: 15 }); }
     iconBtn('mute', W - 16 - 22, 16 + 22, 22, drawMuteIcon);
   }
 
@@ -1927,6 +1948,7 @@
   function onButton(id) {
     Sound.click();
     if (id === 'mute') { Sound.toggle(); return; }
+    if (id === 'gfx') { const L = ['auto', 'low', 'med', 'high']; window.Town3D.setQ(L[(L.indexOf(window.Town3D.gfx) + 1) % 4]); return; }
     if (id === 'play') { startLevel(Math.min(meta.unlocked, NLEVELS)); return; }
     if (id === 'levels') { levelPage = Math.max(0, worldOf(Math.min(meta.unlocked, NLEVELS))); setState('levels'); return; }
     if (id === 'wprev') { levelPage = Math.max(0, levelPage - 1); return; }
